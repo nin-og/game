@@ -1,0 +1,20 @@
+{
+  "name": "ink-frostline",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ink Frostline — Real Vite + TypeScript + Three.js + Rust/WASM ink-wash racing game",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "~0.170.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  }
+}

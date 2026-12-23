@@ -1,0 +1,272 @@
+// Sky, light, distant mountains, snowfall, chimney smoke and the final image.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { fbm, glowTexture, waterUniforms } from './materials';
+
+export interface Atmosphere {
+  top: string; horizon: string; fog: string; sun: string; sunPower: number;
+  hemiSky: string; hemiGround: string; hemiPower: number; mountain: string; exposure: number;
+  stars: number;
+}
+// One per map: village starry night, lake morning, mountain afternoon, harbour night
+export const ATMOSPHERES: Atmosphere[] = [
+  { top: '#030716', horizon: '#1a2744', fog: '#121b30', sun: '#9cbcff', sunPower: 1.15, hemiSky: '#6b88cc', hemiGround: '#3b2c38', hemiPower: 0.82, mountain: '#121b30', exposure: 1.08, stars: 1.0 },
+  { top: '#5683bd', horizon: '#d8e4ee', fog: '#cbd9e8', sun: '#ffe3bd', sunPower: 2.2, hemiSky: '#bcd4f5', hemiGround: '#6d7482', hemiPower: 1.0, mountain: '#7488a8', exposure: 0.92, stars: 0.0 },
+  { top: '#4a6694', horizon: '#e2cdb8', fog: '#c3c3c8', sun: '#ffbd7a', sunPower: 2.5, hemiSky: '#aec2e8', hemiGround: '#6b5c55', hemiPower: 1.0, mountain: '#65718c', exposure: 0.97, stars: 0.0 },
+  { top: '#070c1e', horizon: '#46405e', fog: '#2b2c44', sun: '#b4c6ff', sunPower: 2.2, hemiSky: '#90a6e8', hemiGround: '#5a4650', hemiPower: 2.4, mountain: '#20283c', exposure: 1.35, stars: 0.85 },
+  // Festival twilight: indigo sky melting into a warm plum horizon with lantern-lit snow
+  { top: '#0b1026', horizon: '#82465c', fog: '#2f2438', sun: '#ffb48c', sunPower: 2.0, hemiSky: '#9388d6', hemiGround: '#6d3d40', hemiPower: 1.95, mountain: '#251c36', exposure: 1.3, stars: 0.95 },
+];
+
+const SUN_DIR = new THREE.Vector3(-0.55, 0.42, -0.45).normalize();
+const FLAKES = 3200;
+
+export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  scene.fog = new THREE.Fog('#1b243c', 68, 310);
+
+  const uniforms = { sunDir: { value: SUN_DIR }, top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, glow: { value: new THREE.Color() } };
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(650, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, uniforms,
+    vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `varying vec3 d;uniform vec3 sunDir,top,horizon,glow;void main(){
+      vec3 n = normalize(d);
+      float h = max(n.y, 0.0);
+      // Atmospheric Rayleigh + Mie scattering approximation
+      float rayleigh = pow(1.0 - h, 2.4);
+      vec3 c = mix(top, horizon, pow(1.0 - h, 1.55));
+      float mu = max(dot(n, normalize(sunDir)), 0.0);
+      float mieHalo = pow(mu, 6.0) * 0.42 * rayleigh + pow(mu, 48.0) * 0.35;
+      float sunDisc = pow(mu, 520.0) * 3.0;
+      // Subtle horizon distance haze warmth
+      vec3 hazeCol = mix(horizon, glow, 0.35);
+      c = mix(c, hazeCol, rayleigh * 0.28);
+      c += glow * (mieHalo + sunDisc);
+      gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  }));
+  scene.add(sky);
+
+  // Twinkling star dome (visible on night maps)
+  const STAR_COUNT = 1100;
+  const starPos = new Float32Array(STAR_COUNT * 3);
+  const starPhase = new Float32Array(STAR_COUNT);
+  const starSize = new Float32Array(STAR_COUNT);
+  for (let i = 0; i < STAR_COUNT; i++) {
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(0.14 + Math.random() * 0.86); // stay above the horizon
+    const rad = 580;
+    starPos[i * 3] = Math.sin(phi) * Math.cos(theta) * rad;
+    starPos[i * 3 + 1] = Math.cos(phi) * rad;
+    starPos[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * rad;
+    starPhase[i] = Math.random() * Math.PI * 2;
+    starSize[i] = 1.6 + Math.pow(Math.random(), 2.2) * 3.8;
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  starGeo.setAttribute('aPhase', new THREE.BufferAttribute(starPhase, 1));
+  starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSize, 1));
+  const starUniforms = { uTime: { value: 0 }, uOpacity: { value: 1.0 } };
+  const stars = new THREE.Points(starGeo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
+    uniforms: starUniforms,
+    vertexShader: `attribute float aPhase, aSize; uniform float uTime; varying float vTwinkle; varying float vElev;
+      void main() {
+        vElev = normalize(position).y;
+        vTwinkle = 0.55 + 0.45 * sin(uTime * (1.2 + fract(aPhase) * 2.0) + aPhase * 6.28);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aSize * (0.8 + 0.35 * vTwinkle);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `uniform float uOpacity; varying float vTwinkle; varying float vElev;
+      void main() {
+        float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+        if (d > 1.0) discard;
+        float glow = pow(1.0 - d, 2.2);
+        float horizonFade = smoothstep(0.08, 0.28, vElev);
+        vec3 col = mix(vec3(0.84, 0.90, 1.0), vec3(1.0, 0.95, 0.84), vTwinkle * 0.4);
+        gl_FragColor = vec4(col * 1.35, glow * vTwinkle * horizonFade * uOpacity);
+      }`,
+  }));
+  stars.frustumCulled = false;
+  scene.add(stars);
+
+  const mountains: THREE.MeshBasicMaterial[] = [];
+  for (const [rad, hmax] of [[360, 72], [460, 112]] as const) {
+    const n = 160, pos: number[] = [], col: number[] = [], idx: number[] = [];
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2, h = hmax * (0.15 + fbm(i / n, 0.3, 9, 5, rad) * 0.9);
+      for (const [k, shade, out] of [[0, 1, 0], [0.62, 1, 6], [1, 1.9, 12]] as const) {
+        pos.push(Math.cos(a) * (rad + out), h * k - 2, Math.sin(a) * (rad + out));
+        col.push(shade, shade, shade);
+      }
+      if (i < n) {
+        const b = i * 3;
+        for (const j of [0, 1]) idx.push(b + j, b + j + 3, b + j + 1, b + j + 1, b + j + 3, b + j + 4);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setIndex(idx);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false });
+    mountains.push(m);
+    scene.add(new THREE.Mesh(g, m));
+  }
+
+  const hemi = new THREE.HemisphereLight();
+  const sun = new THREE.DirectionalLight();
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 220 });
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.05;
+  sun.shadow.radius = 2.0; // crisp soft shadows without heavy PCF shimmer
+  const beam = new THREE.SpotLight('#ffeecb', 0, 30, 0.55, 0.7, 1.5); // player's headlights
+  scene.add(hemi, sun, sun.target, beam, beam.target);
+
+  // GPU-driven snowfall: ZERO per-frame CPU loop & ZERO vertex buffer upload!
+  const flakePos = new Float32Array(FLAKES * 3);
+  const flakeSeed = new Float32Array(FLAKES);
+  for (let i = 0; i < FLAKES; i++) {
+    flakePos.set([(Math.random() - 0.5) * 84, Math.random() * 26, (Math.random() - 0.5) * 84], i * 3);
+    flakeSeed[i] = Math.random() * 100;
+  }
+  const flakeGeo = new THREE.BufferGeometry();
+  flakeGeo.setAttribute('position', new THREE.BufferAttribute(flakePos, 3));
+  flakeGeo.setAttribute('aSeed', new THREE.BufferAttribute(flakeSeed, 1));
+  const flakeUniforms = { uTime: { value: 0 }, uFocus: { value: new THREE.Vector3() }, uMap: { value: glowTexture } };
+  const flakes = new THREE.Points(flakeGeo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: flakeUniforms,
+    vertexShader: `
+      attribute float aSeed;
+      uniform float uTime;
+      uniform vec3 uFocus;
+      void main() {
+        vec3 p = position;
+        float spd = 1.35 + mod(aSeed, 5.0) * 0.24;
+        p.y = mod(p.y - uTime * spd, 26.0);
+        p.x = uFocus.x + mod(p.x - uFocus.x + sin(uTime * 0.8 + aSeed) * 1.4 + 42.0, 84.0) - 42.0;
+        p.z = uFocus.z + mod(p.z - uFocus.z + cos(uTime * 0.55 + aSeed * 1.3) * 0.8 + 42.0, 84.0) - 42.0;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = clamp(240.0 / max(-mv.z, 1.0), 1.5, 9.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      void main() {
+        vec4 c = texture2D(uMap, gl_PointCoord);
+        if (c.a < 0.08) discard;
+        gl_FragColor = vec4(vec3(0.95, 0.97, 1.0), c.a * 0.85);
+      }
+    `,
+  }));
+  flakes.frustumCulled = false;
+  scene.add(flakes);
+
+  const puffs: { s: THREE.Sprite; o: THREE.Vector3; t: number }[] = [];
+  let puffScale = 1;
+
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  // Half-res bloom cuts fillrate cost by ~4x with virtually identical glow
+  const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, innerWidth >> 1), Math.max(1, innerHeight >> 1)), 0.36, 0.5, 1.0);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  let env: THREE.WebGLRenderTarget | null = null;
+  let time = 0, count = 1200;
+
+  return {
+    setMap(id: number, smoke: THREE.Vector3[]) {
+      const a = ATMOSPHERES[id] ?? ATMOSPHERES[0]!;
+      uniforms.top.value.set(a.top);
+      uniforms.horizon.value.set(a.horizon);
+      uniforms.glow.value.set(a.sun);
+      (scene.fog as THREE.Fog).color.set(a.fog);
+      (scene.fog as THREE.Fog).near = id === 4 ? 95 : 68;
+      (scene.fog as THREE.Fog).far = id === 4 ? 430 : 310;
+      puffScale = id === 4 ? 1.65 : 1;
+      sun.color.set(a.sun); sun.intensity = a.sunPower;
+      hemi.color.set(a.hemiSky); hemi.groundColor.set(a.hemiGround); hemi.intensity = a.hemiPower;
+      renderer.toneMappingExposure = a.exposure;
+      mountains.forEach((m, i) => m.color.set(a.mountain).lerp(new THREE.Color(a.horizon), i * 0.35));
+      starUniforms.uOpacity.value = a.stars;
+      waterUniforms.uSkyColor.value.set(a.top);
+      waterUniforms.uHorizonColor.value.set(a.horizon);
+      waterUniforms.uBioStrength.value = 0.0;
+      const probe = new THREE.Scene();
+      probe.add(sky.clone());
+      env?.dispose();
+      env = pmrem.fromScene(probe, 0, 1, 700);
+      scene.environment = env.texture;
+      for (const p of puffs) { scene.remove(p.s); p.s.material.dispose(); }
+      puffs.length = 0;
+      smoke.forEach((o, k) => {
+        for (let i = 0; i < 4; i++) {
+          const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, color: '#c4cad6', transparent: true, depthWrite: false }));
+          scene.add(s);
+          puffs.push({ s, o, t: i / 4 + k * 0.13 });
+        }
+      });
+    },
+    /** phase 0..3 thickens the snowfall with the match weather */
+    setSnow(phase: number) { count = [1800, 2250, 2700, FLAKES][phase] ?? FLAKES; },
+    setHeadlights(car: THREE.Object3D | null) {
+      beam.intensity = car ? 58 : 0;
+      if (!car) return;
+      car.updateMatrixWorld();
+      beam.position.set(1.9, 1, 0).applyMatrix4(car.matrixWorld);
+      beam.target.position.set(12, 0, 0).applyMatrix4(car.matrixWorld);
+    },
+    update(dt: number, focus: THREE.Vector3) {
+      time += dt;
+      waterUniforms.uTime.value = time;
+      waterUniforms.uCarPos.value.set(focus.x, focus.z);
+      sky.position.copy(camera.position);
+      stars.position.copy(camera.position);
+      starUniforms.uTime.value = time;
+      // Texel-snap shadow camera so shadows stop shimmering/glitching while driving
+      const snap = 1.0;
+      const sx = Math.round(focus.x / snap) * snap;
+      const sz = Math.round(focus.z / snap) * snap;
+      sun.target.position.set(sx, 0, sz);
+      sun.position.set(sx, 0, sz).addScaledVector(SUN_DIR, 90);
+      flakeUniforms.uTime.value = time;
+      flakeUniforms.uFocus.value.copy(focus);
+      flakeGeo.setDrawRange(0, count);
+      for (const p of puffs) {
+        const t = (p.t + time * 0.14) % 1;
+        p.s.position.set(p.o.x + t * t * 2, p.o.y + t * 3.5 * puffScale, p.o.z);
+        p.s.scale.setScalar((0.6 + t * 2.2) * puffScale);
+        p.s.material.opacity = 0.45 * (1 - t) * Math.min(1, t * 6);
+      }
+    },
+    setQuality(q: 'low' | 'med' | 'high') {
+      sun.castShadow = q !== 'low';
+      const size = q === 'high' ? 2048 : 1024;
+      if (sun.shadow.mapSize.x !== size) {
+        sun.shadow.mapSize.set(size, size);
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+      }
+      bloom.enabled = q !== 'low';
+    },
+    resize() {
+      composer.setPixelRatio(renderer.getPixelRatio());
+      composer.setSize(innerWidth, innerHeight);
+      bloom.setSize(Math.max(1, innerWidth >> 1), Math.max(1, innerHeight >> 1));
+    },
+    render() { composer.render(); },
+  };
+}
+export type World = ReturnType<typeof createWorld>;

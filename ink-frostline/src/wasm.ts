@@ -1,0 +1,83 @@
+// Bridge to the zero-dependency Rust/WASM core (public/frostline_core.wasm).
+import * as THREE from 'three';
+
+interface RustCoreExports {
+  memory: WebAssembly.Memory;
+  buf_a_ptr: () => number;
+  buf_b_ptr: () => number;
+  buf_c_ptr: () => number;
+  gen_snow: (size: number) => void;
+  gen_road: (size: number) => void;
+  gen_brick: (size: number, r: number, g: number, b: number) => void;
+  gen_brick_normal: (size: number) => void;
+  gen_plank: (size: number) => void;
+  gen_stone: (size: number) => void;
+  gen_shingle: (size: number, r: number, g: number, b: number) => void;
+  gen_paving: (size: number) => void;
+  gen_peeling: (size: number) => void;
+  gen_rock: (size: number) => void;
+  gen_ice: (size: number) => void;
+  gen_wave_normal: (size: number) => void;
+  gen_awning: (size: number) => void;
+  gen_candy: (size: number) => void;
+  gen_brush: (w: number, h: number) => void;
+  sim_out_ptr: () => number;
+  sim_step_driver: (
+    dt: number, x: number, z: number, angle: number, speed: number,
+    steer: number, spin: number, reverseHold: number, hp: number,
+    turn: number, gas: number, specSpeed: number, specLock: number,
+    boostActive: number, weather: number, ice: number, mapGrip: number, arenaR: number,
+  ) => void;
+}
+
+export let core: RustCoreExports | null = null;
+export let wasmHeapKB = 0;
+
+export async function initWasm(): Promise<void> {
+  if (core) return;
+  const resp = await fetch('./frostline_core.wasm');
+  if (!resp.ok) throw new Error(`frostline_core.wasm HTTP ${resp.status}`);
+  const { instance } = await WebAssembly.instantiateStreaming(resp, {}).catch(async () => {
+    const buf = await (await fetch('./frostline_core.wasm')).arrayBuffer();
+    return WebAssembly.instantiate(buf, {});
+  });
+  core = instance.exports as unknown as RustCoreExports;
+  wasmHeapKB = Math.round(core.memory.buffer.byteLength / 1024);
+}
+
+/** Upload an RGBA buffer straight from Rust/WASM linear memory into a CanvasTexture. */
+export function texFromWasm(
+  ptr: number,
+  w: number,
+  h: number,
+  rep: [number, number] = [1, 1],
+  srgb = true,
+): THREE.CanvasTexture {
+  const bytes = new Uint8ClampedArray(core!.memory.buffer, ptr, w * h * 4);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  g.putImageData(new ImageData(bytes.slice(), w, h), 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rep[0], rep[1]);
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Run one driver kinematics + boundary collision step in Rust/WASM. */
+export function simStepDriverWasm(
+  dt: number, x: number, z: number, angle: number, speed: number,
+  steer: number, spin: number, reverseHold: number, hp: number,
+  turn: number, gas: number, specSpeed: number, specLock: number,
+  boostActive: boolean, weather: number, ice: boolean, mapGrip: number, arenaR: number,
+): Float32Array {
+  const c = core!;
+  c.sim_step_driver(
+    dt, x, z, angle, speed, steer, spin, reverseHold, hp,
+    turn, gas, specSpeed, specLock, boostActive ? 1 : 0, weather, ice ? 1 : 0, mapGrip, arenaR,
+  );
+  return new Float32Array(c.memory.buffer, c.sim_out_ptr(), 11);
+}

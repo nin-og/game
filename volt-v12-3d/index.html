@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>VOLT V12 — 3D Electric Hypercar Studio</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #05040a; font-family: 'Segoe UI', system-ui, sans-serif; color: #f1f5f9; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud {
+      position: fixed; inset: 0; pointer-events: none;
+      display: flex; flex-direction: column; justify-content: space-between; padding: 18px 22px;
+    }
+    .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .badge {
+      background: rgba(10, 7, 20, 0.72); border: 1px solid rgba(167, 120, 255, 0.34);
+      border-radius: 10px; padding: 10px 16px; pointer-events: auto;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+    .badge h1 { font-size: 20px; letter-spacing: 0.24em; font-weight: 800; color: #f3ecff; }
+    .badge p { font-size: 11px; letter-spacing: 0.14em; color: #b18cff; margin-top: 2px; text-transform: uppercase; }
+    .btns { display: flex; gap: 8px; flex-wrap: wrap; pointer-events: auto; }
+    button {
+      background: rgba(12, 9, 24, 0.82); color: #e2d9f8;
+      border: 1px solid rgba(167, 120, 255, 0.30); border-radius: 7px;
+      padding: 7px 13px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em;
+      cursor: pointer; transition: 0.15s;
+    }
+    button:hover { border-color: #a875ff; color: #fff; }
+    button.active { background: #5a22c8; border-color: #c29dff; color: #fff; }
+    button.gold { background: linear-gradient(180deg, #7c3aed, #4c1d95); border-color: #c4b5fd; color: #fff; }
+    .hint { font-size: 10.5px; color: rgba(210,198,238,0.58); letter-spacing: 0.06em; align-self: flex-end; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="hud">
+    <div class="row">
+      <div class="badge">
+        <h1>VOLT V12</h1>
+        <p>Electric Hypercar • Interactive 3D Asset</p>
+      </div>
+      <div class="btns">
+        <button id="btn-export" class="gold">Export GLB</button>
+      </div>
+    </div>
+    <div class="row" style="align-items:flex-end">
+      <div class="btns">
+        <button data-cam="hero" class="active">Hero 3/4</button>
+        <button data-cam="rear">Rear 3/4</button>
+        <button data-cam="side">Profile</button>
+        <button data-cam="interior">Canopy / Interior</button>
+        <button data-cam="wheel">Wheel / Brake</button>
+        <button data-cam="top">Overhead</button>
+      </div>
+      <span class="hint">Drag: orbit • Scroll: zoom • Right-drag: pan</span>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.prepend(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#05040a');
+    scene.fog = new THREE.Fog('#05040a', 12, 30);
+
+    const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.06, 120);
+    camera.position.set(4.55, 1.32, 3.85);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.492;
+    controls.minDistance = 1.1;
+    controls.maxDistance = 12;
+    controls.target.set(0.0, 0.48, 0);
+
+    // ---- Procedural Dramatic Studio Softboxes (PMREM) ----
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color('#070512');
+    const sb = (w, h, color, x, y, z, rx = 0, ry = 0) => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+      );
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, 0);
+      envScene.add(m);
+    };
+    sb(16, 2.4, '#eef3ff', 0, 8.2, 0, Math.PI / 2, 0);       // crisp overhead strip
+    sb(14, 1.1, '#a970ff', 0, 4.4, 8.6, 0.35, 0);           // front-side purple rim strip
+    sb(14, 1.1, '#7c3aed', 0, 4.2, -8.6, -0.35, 0);         // opposite purple rim strip
+    sb(3.2, 10, '#dceeff', 9.6, 3.4, 0, 0, Math.PI / 2);    // cool white nose key
+    sb(3.2, 10, '#4dd2ff', -9.6, 2.8, 0, 0, Math.PI / 2);   // subtle cyan rear reflection
+    sb(10, 1.6, '#ffffff', 4.5, 6.2, 5.2, 0.72, -0.65);     // sculptural body highlight
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(envScene, 0.035).texture;
+
+    // ---- Studio Lights ----
+    const hemi = new THREE.HemisphereLight('#c4b5fd', '#1c1830', 0.95);
+    const key = new THREE.DirectionalLight('#f8faff', 2.6);
+    key.position.set(5.6, 7.6, 5.2);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.camera.near = 1;
+    key.shadow.camera.far = 22;
+    const sc = 4.5;
+    key.shadow.camera.left = -sc;
+    key.shadow.camera.right = sc;
+    key.shadow.camera.top = sc;
+    key.shadow.camera.bottom = -sc;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.02;
+
+    const rimPurple = new THREE.DirectionalLight('#a855f7', 1.9);
+    rimPurple.position.set(-5.8, 3.6, -4.6);
+
+    const rimCyan = new THREE.DirectionalLight('#38bdf8', 1.05);
+    rimCyan.position.set(-2.0, 2.8, 6.2);
+
+    const frontFill = new THREE.DirectionalLight('#e2e8f0', 0.95);
+    frontFill.position.set(6.5, 2.2, 2.2);
+
+    const interiorLight = new THREE.PointLight('#c4b5fd', 1.6, 2.4, 2);
+    interiorLight.position.set(0.05, 0.92, 0.0);
+
+    scene.add(hemi, key, rimPurple, rimCyan, frontFill, interiorLight);
+
+    // Soft overhead volumetric haze cone
+    const hazeMat = new THREE.MeshBasicMaterial({
+      color: '#5b21b6', transparent: true, opacity: 0.038,
+      depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending
+    });
+    const hazeCone = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 6.2, 6.4, 36, 1, true), hazeMat);
+    hazeCone.position.set(0, 3.2, 0);
+    scene.add(hazeCone);
+
+    // Studio reflective floor + subtle radial sheen
+    const floorCanvas = document.createElement('canvas');
+    floorCanvas.width = 512; floorCanvas.height = 512;
+    const fctx = floorCanvas.getContext('2d');
+    const fgrad = fctx.createRadialGradient(256, 256, 30, 256, 256, 256);
+    fgrad.addColorStop(0, '#161124');
+    fgrad.addColorStop(0.5, '#0b0913');
+    fgrad.addColorStop(1, '#05040a');
+    fctx.fillStyle = fgrad;
+    fctx.fillRect(0, 0, 512, 512);
+    const floorTex = new THREE.CanvasTexture(floorCanvas);
+    floorTex.colorSpace = THREE.SRGBColorSpace;
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(28, 72),
+      new THREE.MeshPhysicalMaterial({
+        map: floorTex, metalness: 0.22, roughness: 0.58,
+        clearcoat: 0.14, clearcoatRoughness: 0.52, envMapIntensity: 0.42
+      })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Floor studio ring accent
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(3.15, 3.19, 96),
+      new THREE.MeshBasicMaterial({ color: '#7c3aed', transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.004;
+    scene.add(ring);
+
+    // ---- Procedural Textures ----
+    function makeCarbonTex() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = '#0f1016';
+      g.fillRect(0, 0, 64, 64);
+      for (let y = 0; y < 64; y += 8) {
+        for (let x = 0; x < 64; x += 8) {
+          const alt = ((x + y) / 8) % 2 === 0;
+          g.fillStyle = alt ? '#232530' : '#14161e';
+          g.fillRect(x, y, 7, 4);
+          g.fillStyle = alt ? '#171923' : '#2a2d3a';
+          g.fillRect(x, y + 4, 7, 4);
+        }
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(8, 8);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+
+    function makeTreadTex() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = '#242424';
+      g.fillRect(0, 0, 128, 64);
+      g.strokeStyle = '#999999';
+      g.lineWidth = 3;
+      for (let i = -2; i < 12; i++) {
+        const x = i * 16;
+        g.beginPath();
+        g.moveTo(x, 0); g.lineTo(x + 14, 32); g.lineTo(x, 64);
+        g.stroke();
+      }
+      g.fillStyle = '#111';
+      g.fillRect(0, 29, 128, 6);
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(5, 1);
+      return t;
+    }
+
+    function makeDashTex() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = '#070512';
+      g.fillRect(0, 0, 256, 64);
+      g.strokeStyle = '#38bdf8';
+      g.lineWidth = 2;
+      g.strokeRect(4, 4, 248, 56);
+      g.fillStyle = '#c4b5fd';
+      g.font = 'bold 26px Segoe UI, sans-serif';
+      g.fillText('342', 102, 42);
+      g.fillStyle = '#38bdf8';
+      g.font = '11px Segoe UI, sans-serif';
+      g.fillText('KM/H', 160, 40);
+      g.fillStyle = '#a855f7';
+      g.fillRect(18, 22, 62, 6);
+      g.fillStyle = '#38bdf8';
+      g.fillRect(18, 34, 48, 6);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+
+    const carbonTex = makeCarbonTex();
+    const treadTex = makeTreadTex();
+    const dashTex = makeDashTex();
+
+    // ---- Materials ----
+    const paintViolet = new THREE.MeshPhysicalMaterial({
+      color: '#4c1fb0',
+      metalness: 0.72,
+      roughness: 0.18,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.055,
+      iridescence: 0.85,
+      iridescenceIOR: 1.48,
+      iridescenceThicknessRange: [180, 460],
+      envMapIntensity: 1.15
+    });
+    const carbonMat = new THREE.MeshPhysicalMaterial({
+      map: carbonTex, color: '#2b2d38', metalness: 0.25, roughness: 0.28,
+      clearcoat: 0.85, clearcoatRoughness: 0.12
+    });
+    const satinDark = new THREE.MeshStandardMaterial({ color: '#0d0e14', metalness: 0.2, roughness: 0.62 });
+    const titaniumMat = new THREE.MeshStandardMaterial({ color: '#a8b0bf', metalness: 0.88, roughness: 0.24 });
+    const aluMachined = new THREE.MeshStandardMaterial({ color: '#d8e0ec', metalness: 0.92, roughness: 0.16 });
+    const rotorMat = new THREE.MeshStandardMaterial({ color: '#3b3d46', metalness: 0.75, roughness: 0.42 });
+    const caliperViolet = new THREE.MeshPhysicalMaterial({
+      color: '#8b2cf5', metalness: 0.55, roughness: 0.22, clearcoat: 0.9, emissive: '#3b0764', emissiveIntensity: 0.25
+    });
+    const rubberMat = new THREE.MeshStandardMaterial({
+      color: '#111216', metalness: 0.05, roughness: 0.88, bumpMap: treadTex, bumpScale: 0.014
+    });
+    const canopyGlass = new THREE.MeshPhysicalMaterial({
+      color: '#0b0a16', metalness: 0.12, roughness: 0.05,
+      transparent: true, opacity: 0.76, clearcoat: 1.0, clearcoatRoughness: 0.02, envMapIntensity: 1.4
+    });
+    const lensGlass = new THREE.MeshPhysicalMaterial({
+      color: '#dff6ff', metalness: 0.05, roughness: 0.04,
+      transparent: true, opacity: 0.36, clearcoat: 1.0
+    });
+    const headWhite = new THREE.MeshStandardMaterial({
+      color: '#f5fbff', emissive: '#e6f5ff', emissiveIntensity: 2.2, roughness: 0.1
+    });
+    const cyanSig = new THREE.MeshStandardMaterial({
+      color: '#38bdf8', emissive: '#38bdf8', emissiveIntensity: 1.85, roughness: 0.15
+    });
+    const tailRed = new THREE.MeshStandardMaterial({
+      color: '#ff1028', emissive: '#d60018', emissiveIntensity: 1.75, roughness: 0.15
+    });
+    const seatViolet = new THREE.MeshStandardMaterial({ color: '#581c87', metalness: 0.08, roughness: 0.62 });
+    const dashMat = new THREE.MeshStandardMaterial({
+      map: dashTex, emissiveMap: dashTex, emissive: '#ffffff', emissiveIntensity: 0.95, roughness: 0.2
+    });
+
+    // ---- Helper Functions ----
+    function extrudeCentered(shape, depth, bev, mat) {
+      const g = new THREE.ExtrudeGeometry(shape, {
+        depth: depth - bev * 2,
+        bevelEnabled: bev > 0,
+        bevelThickness: bev,
+        bevelSize: bev,
+        bevelSegments: 4,
+        curveSegments: 24
+      });
+      g.translate(0, 0, -(depth - bev * 2) / 2);
+      const m = new THREE.Mesh(g, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    }
+
+    function addArchCut(shape, cx, cy, r) {
+      shape.absarc(cx, cy, r, Math.PI, 0, true);
+    }
+
+    function addBox(parent, w, h, d, x, y, z, mat, rx = 0, ry = 0, rz = 0) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, rz);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    }
+
+    // ---- Build VOLT V12 ----
+    const car = new THREE.Group();
+    scene.add(car);
+
+    const fAxle = 1.40;
+    const rAxle = -1.36;
+    const fRad = 0.355;   // 20-inch front
+    const rRad = 0.382;   // 21-inch rear
+    const fArchR = fRad + 0.042;
+    const rArchR = rRad + 0.046;
+
+    // 1. Main ultra-low teardrop body hull WITH circular wheel-arch cutouts
+    const hull = new THREE.Shape();
+    hull.moveTo(-2.28, 0.24);
+    hull.lineTo(rAxle - rArchR, 0.20);
+    addArchCut(hull, rAxle, rRad, rArchR);
+    hull.lineTo(fAxle - fArchR, 0.16);
+    addArchCut(hull, fAxle, fRad, fArchR);
+    hull.lineTo(2.16, 0.15);
+    hull.quadraticCurveTo(2.38, 0.20, 2.34, 0.34);   // razor low nose
+    hull.quadraticCurveTo(2.05, 0.56, 1.56, 0.68);   // swept front fender crest
+    hull.quadraticCurveTo(1.10, 0.72, 0.74, 0.66);   // cowl dip
+    hull.lineTo(-0.92, 0.72);                        // muscular waist rising rearward
+    hull.quadraticCurveTo(-1.46, 0.86, -2.06, 0.79); // dramatic rear haunch deck
+    hull.quadraticCurveTo(-2.34, 0.72, -2.30, 0.44); // chopped tail
+    hull.closePath();
+    car.add(extrudeCentered(hull, 1.72, 0.06, paintViolet));
+
+    // Underbody carbon floor pan
+    addBox(car, 4.30, 0.055, 1.88, -0.02, 0.145, 0, carbonMat);
+
+    // 2. Sculpted Front Fenders & Rear Haunches (matching arch cutouts!)
+    for (const side of [-1, 1]) {
+      // Front wide fender flare
+      const ff = new THREE.Shape();
+      ff.moveTo(fAxle - fArchR - 0.18, 0.18);
+      ff.lineTo(fAxle - fArchR, 0.18);
+      addArchCut(ff, fAxle, fRad, fArchR + 0.01);
+      ff.lineTo(2.26, 0.17);
+      ff.quadraticCurveTo(2.32, 0.42, 1.98, 0.59);
+      ff.quadraticCurveTo(1.48, 0.80, 0.94, 0.67);
+      ff.closePath();
+      const ffMesh = extrudeCentered(ff, 0.28, 0.038, paintViolet);
+      ffMesh.position.z = side * 0.92;
+      car.add(ffMesh);
+
+      // Dramatically wide rear haunch
+      const rh = new THREE.Shape();
+      rh.moveTo(-2.22, 0.24);
+      rh.lineTo(rAxle - rArchR, 0.20);
+      addArchCut(rh, rAxle, rRad, rArchR + 0.01);
+      rh.lineTo(rAxle + rArchR + 0.34, 0.20);
+      rh.quadraticCurveTo(-0.72, 0.66, -1.04, 0.78);
+      rh.quadraticCurveTo(-1.54, 0.92, -2.06, 0.82);
+      rh.quadraticCurveTo(-2.28, 0.72, -2.24, 0.42);
+      rh.closePath();
+      const rhMesh = extrudeCentered(rh, 0.34, 0.045, paintViolet);
+      rhMesh.position.z = side * 0.94;
+      car.add(rhMesh);
+
+      // Carved door aerodynamic tunnel + carbon vane
+      addBox(car, 1.18, 0.30, 0.08, 0.10, 0.44, side * 0.86, satinDark, 0, side * -0.05, 0);
+      addBox(car, 1.24, 0.04, 0.14, 0.08, 0.31, side * 0.93, carbonMat, 0, side * 0.04, 0);
+      addBox(car, 0.98, 0.03, 0.10, 0.14, 0.56, side * 0.90, carbonMat, 0, side * 0.02, -0.08);
+
+      // Side skirt blade
+      addBox(car, 2.02, 0.06, 0.16, 0.04, 0.16, side * 0.98, carbonMat);
+      addBox(car, 1.64, 0.018, 0.022, 0.04, 0.165, side * 1.06, cyanSig);
+
+      // Flush illuminated door handle
+      addBox(car, 0.22, 0.018, 0.02, 0.02, 0.60, side * 0.925, cyanSig);
+
+      // Carbon-fibre sculpted wing mirror
+      const stalk = addBox(car, 0.08, 0.04, 0.20, 0.72, 0.74, side * 0.94, carbonMat, 0, side * -0.18, 0.18);
+      stalk.castShadow = true;
+      addBox(car, 0.16, 0.055, 0.12, 0.70, 0.77, side * 1.04, carbonMat, 0, side * -0.15, 0);
+      addBox(car, 0.12, 0.01, 0.015, 0.77, 0.77, side * 1.09, cyanSig, 0, side * -0.15, 0);
+    }
+
+    // 3. Nose channel, large front air ducts & carbon-fibre splitter
+    const splitter = new THREE.Shape();
+    splitter.moveTo(1.75, -1.02);
+    splitter.lineTo(2.36, -0.96);
+    splitter.quadraticCurveTo(2.50, 0, 2.36, 0.96);
+    splitter.lineTo(1.75, 1.02);
+    splitter.closePath();
+    const spGeo = new THREE.ExtrudeGeometry(splitter, { depth: 0.032, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.01, bevelSegments: 2 });
+    spGeo.rotateX(Math.PI / 2);
+    const spMesh = new THREE.Mesh(spGeo, carbonMat);
+    spMesh.position.y = 0.145;
+    spMesh.castShadow = true;
+    car.add(spMesh);
+
+    // Central nose aero channel recess + twin vertical carbon vanes
+    addBox(car, 0.56, 0.08, 0.58, 2.12, 0.34, 0, satinDark, 0, 0, -0.22);
+    for (const side of [-1, 1]) {
+      // Large functional corner air ducts
+      addBox(car, 0.24, 0.19, 0.44, 2.18, 0.26, side * 0.62, satinDark, 0, side * 0.16, 0);
+      addBox(car, 0.26, 0.025, 0.42, 2.22, 0.26, side * 0.62, carbonMat, 0, side * 0.16, 0);
+      addBox(car, 0.22, 0.18, 0.025, 2.26, 0.25, side * 0.42, carbonMat, 0, side * 0.16, 0);
+      // Carbon endplate canards
+      addBox(car, 0.28, 0.06, 0.03, 2.24, 0.19, side * 1.00, carbonMat, 0, side * -0.1, 0);
+    }
+
+    // 4. Ultra-thin angular LED headlights + cyan signatures + optical lenses
+    for (const side of [-1, 1]) {
+      const hl = new THREE.Group();
+      hl.position.set(2.16, 0.455, side * 0.62);
+      hl.rotation.set(side * 0.06, side * -0.18, -0.48);
+      car.add(hl);
+      // Dark optical housing proud of nose slope
+      addBox(hl, 0.46, 0.044, 0.28, 0, 0.02, 0, satinDark);
+      // 3 crisp white LED projector lenses
+      for (let i = 0; i < 3; i++) {
+        addBox(hl, 0.095, 0.030, 0.062, 0.13 - i * 0.125, 0.042, side * (-0.055 + i * 0.045), headWhite);
+      }
+      // Ultra-thin cyan DRL signature strip along lower/outer edge
+      addBox(hl, 0.48, 0.016, 0.028, 0.01, 0.038, side * 0.13, cyanSig);
+      // Transparent protective lens
+      addBox(hl, 0.48, 0.050, 0.29, 0.004, 0.036, 0, lensGlass);
+    }
+
+    // 5. Teardrop panoramic glass canopy + interior cockpit
+    const canopyShape = new THREE.Shape();
+    canopyShape.moveTo(-1.12, 0.66);
+    canopyShape.quadraticCurveTo(-0.35, 1.14, 0.32, 1.09);
+    canopyShape.quadraticCurveTo(0.84, 0.96, 1.18, 0.65);
+    canopyShape.closePath();
+    const canopy = extrudeCentered(canopyShape, 1.16, 0.09, canopyGlass);
+    car.add(canopy);
+
+    // Sculpted rear violet spine / engine-cover-style vents
+    const spine = new THREE.Shape();
+    spine.moveTo(-2.14, 0.72);
+    spine.lineTo(-0.74, 0.76);
+    spine.quadraticCurveTo(-0.22, 1.04, -0.02, 1.06);
+    spine.lineTo(-0.56, 0.78);
+    spine.closePath();
+    car.add(extrudeCentered(spine, 0.24, 0.03, paintViolet));
+
+    // Louvered aerodynamic vents flanking the spine
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 6; i++) {
+        addBox(car, 0.16, 0.018, 0.28, -0.82 - i * 0.18, 0.80 - i * 0.012, side * 0.36, carbonMat, 0, side * -0.14, 0.18);
+      }
+    }
+
+    // Interior cockpit (visible through panoramic canopy!)
+    addBox(car, 1.48, 0.10, 1.02, 0.02, 0.42, 0, satinDark);
+    for (const side of [-1, 1]) {
+      // Sculpted carbon bucket seat with violet leather bolsters
+      addBox(car, 0.46, 0.10, 0.36, -0.16, 0.48, side * 0.25, seatViolet);
+      addBox(car, 0.12, 0.42, 0.34, -0.40, 0.68, side * 0.25, seatViolet, 0, 0, 0.34);
+      addBox(car, 0.10, 0.44, 0.36, -0.43, 0.68, side * 0.25, carbonMat, 0, 0, 0.34);
+      addBox(car, 0.14, 0.12, 0.20, -0.48, 0.88, side * 0.25, seatViolet, 0, 0, 0.24);
+    }
+    // Minimalist center console with illuminated strip
+    addBox(car, 0.96, 0.12, 0.14, 0.06, 0.50, 0, carbonMat);
+    addBox(car, 0.72, 0.015, 0.022, 0.12, 0.565, 0, cyanSig);
+    // Dashboard + curved digital display + yoke steering wheel
+    addBox(car, 0.36, 0.16, 1.00, 0.60, 0.66, 0, satinDark);
+    addBox(car, 0.04, 0.11, 0.46, 0.42, 0.70, 0.18, dashMat, 0, -Math.PI / 2, 0);
+    // Yoke wheel (driver on +Z left side)
+    addBox(car, 0.04, 0.16, 0.28, 0.30, 0.66, 0.25, carbonMat);
+    addBox(car, 0.045, 0.07, 0.12, 0.295, 0.67, 0.25, dashMat);
+
+    // 6. Wide integrated active rear wing + swan-neck carbon pylons
+    const wing = addBox(car, 0.34, 0.036, 1.98, -2.14, 1.05, 0, carbonMat, 0, 0, -0.14);
+    wing.castShadow = true;
+    addBox(car, 0.30, 0.012, 1.98, -2.14, 1.072, 0, paintViolet, 0, 0, -0.14);
+    for (const side of [-1, 1]) {
+      // Swan-neck pylons
+      addBox(car, 0.26, 0.34, 0.04, -2.02, 0.89, side * 0.46, carbonMat, 0, 0, -0.32);
+      // Aerodynamic endplates
+      addBox(car, 0.44, 0.19, 0.03, -2.14, 1.04, side * 0.99, carbonMat, 0, 0, -0.06);
+      addBox(car, 0.34, 0.016, 0.035, -2.14, 1.09, side * 0.995, cyanSig, 0, 0, -0.06);
+    }
+
+    // 7. Rear fascia: full-width red LED light strip, narrow vertical air outlets, multi-channel diffuser
+    addBox(car, 0.14, 0.44, 1.88, -2.24, 0.56, 0, satinDark);
+    // Crisp continuous central red LED strip
+    addBox(car, 0.06, 0.038, 1.72, -2.30, 0.66, 0, tailRed);
+    // Vertical narrow rear air outlets flanking diffuser
+    for (const side of [-1, 1]) {
+      addBox(car, 0.08, 0.28, 0.09, -2.29, 0.48, side * 0.86, satinDark);
+      addBox(car, 0.06, 0.22, 0.018, -2.31, 0.48, side * 0.89, tailRed);
+    }
+    // Elaborate multi-channel rear diffuser
+    addBox(car, 0.42, 0.24, 1.76, -2.12, 0.25, 0, carbonMat);
+    for (let i = -3; i <= 3; i++) {
+      addBox(car, 0.44, 0.18, 0.025, -2.14, 0.22, i * 0.22, i % 2 === 0 ? carbonMat : titaniumMat, 0, 0, 0.16);
+    }
+    // Central F1-style vertical LED rain light
+    addBox(car, 0.04, 0.09, 0.04, -2.33, 0.26, 0, tailRed);
+
+    // 8. 20" front & 21" rear turbine-inspired forged wheels with carbon-ceramic discs & violet calipers
+    function buildTurbineWheel(x, z, r, w, isFront) {
+      const steer = new THREE.Group();
+      steer.position.set(x, r, z);
+      car.add(steer);
+
+      // Stationary carbon-ceramic brake rotor
+      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.65, r * 0.65, 0.038, 32), rotorMat);
+      rotor.rotation.x = Math.PI / 2;
+      rotor.position.z = z > 0 ? w / 2 - 0.085 : -w / 2 + 0.085;
+      steer.add(rotor);
+
+      // Stationary bright violet 6-piston caliper (clearly visible behind turbine blades)
+      const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.23, 0.085), caliperViolet);
+      caliper.position.set(isFront ? -r * 0.46 : r * 0.46, 0.03, z > 0 ? w / 2 - 0.065 : -w / 2 + 0.065);
+      caliper.rotation.z = isFront ? 0.22 : -0.22;
+      steer.add(caliper);
+
+      // Spinning wheel assembly
+      const spin = new THREE.Group();
+      steer.add(spin);
+
+      // Hollow TorusGeometry performance tire so turbine blades, carbon-ceramic rotor & violet caliper show cleanly!
+      const tireTubeR = r * 0.16;
+      const tire = new THREE.Mesh(new THREE.TorusGeometry(r - tireTubeR, tireTubeR, 18, 42), rubberMat);
+      tire.scale.z = w / (tireTubeR * 2);
+      tire.castShadow = true;
+      spin.add(tire);
+
+      // Open hollow rim barrel so carbon-ceramic rotor & violet caliper show cleanly!
+      const rimBarrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(r * 0.77, r * 0.77, w + 0.006, 36, 1, true),
+        new THREE.MeshStandardMaterial({ color: '#11121a', metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide })
+      );
+      rimBarrel.rotation.x = Math.PI / 2;
+      spin.add(rimBarrel);
+
+      // Outer machined rim lip
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(r * 0.75, 0.017, 12, 40), aluMachined);
+      lip.position.z = z > 0 ? w / 2 + 0.004 : -w / 2 - 0.004;
+      spin.add(lip);
+
+      // 10 crisp flush turbine aero blades (alternating machined aluminium & satin titanium)
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2;
+        const blade = new THREE.Mesh(
+          new THREE.BoxGeometry(r * 0.66, 0.036, 0.018),
+          i % 2 === 0 ? aluMachined : titaniumMat
+        );
+        const midR = r * 0.42;
+        blade.position.set(
+          Math.cos(ang) * midR,
+          Math.sin(ang) * midR,
+          z > 0 ? w / 2 - 0.012 : -w / 2 + 0.012
+        );
+        blade.rotation.z = ang + (z > 0 ? 0.36 : -0.36);
+        spin.add(blade);
+      }
+
+      // Violet center-lock nut
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.068, 0.044, 8), caliperViolet);
+      cap.rotation.x = Math.PI / 2;
+      cap.position.z = z > 0 ? w / 2 - 0.004 : -w / 2 + 0.004;
+      spin.add(cap);
+    }
+
+    buildTurbineWheel(fAxle, 0.91, fRad, 0.285, true);
+    buildTurbineWheel(fAxle, -0.91, fRad, 0.285, true);
+    buildTurbineWheel(rAxle, 0.94, rRad, 0.345, false);
+    buildTurbineWheel(rAxle, -0.94, rRad, 0.345, false);
+
+    // ---- Subtle Post-Processing Bloom ----
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.18, 0.38, 1.15));
+    composer.addPass(new OutputPass());
+
+    // ---- Camera Presets ----
+    const CAMS = {
+      hero:     { p: [4.55, 1.32, 3.85],  t: [0.0, 0.48, 0] },
+      rear:     { p: [-4.55, 1.34, -3.55], t: [-0.2, 0.52, 0] },
+      side:     { p: [0.0, 1.05, 5.65],   t: [0.0, 0.50, 0] },
+      interior: { p: [0.35, 1.48, 1.55],  t: [0.05, 0.68, 0.05] },
+      wheel:    { p: [1.58, 0.46, 2.02],  t: [1.40, 0.36, 0.90] },
+      top:      { p: [0.2, 8.2, 0.9],     t: [0.0, 0.35, 0] },
+    };
+    let targetPos = null, targetLook = null;
+    window.__setCam = (name) => {
+      const c = CAMS[name];
+      if (!c) return;
+      camera.position.set(...c.p);
+      controls.target.set(...c.t);
+      targetPos = null; targetLook = null;
+      controls.update();
+      document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('active', b.dataset.cam === name));
+    };
+    document.querySelectorAll('[data-cam]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const c = CAMS[btn.dataset.cam];
+        targetPos = new THREE.Vector3(...c.p);
+        targetLook = new THREE.Vector3(...c.t);
+      });
+    });
+
+    // ---- Export GLB ----
+    document.getElementById('btn-export').addEventListener('click', () => {
+      new GLTFExporter().parse(car, (buf) => {
+        const blob = new Blob([buf], { type: 'model/gltf-binary' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'volt-v12.glb';
+        a.click();
+      }, (err) => console.error(err), { binary: true });
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+      composer.setSize(innerWidth, innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (targetPos) {
+        camera.position.lerp(targetPos, 0.1);
+        controls.target.lerp(targetLook, 0.1);
+        if (camera.position.distanceTo(targetPos) < 0.02) { targetPos = null; targetLook = null; }
+      }
+      controls.update();
+      composer.render();
+    }
+    animate();
+  </script>
+</body>
+</html>

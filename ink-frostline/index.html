@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>FROSTLINE — 3D Winter Arcade Combat</title>
+</head><body>
+<div id="warn">⚠ TRAIL NEARBY</div>
+<div id="minimap-wrap" class="minimap-wrap">
+  <span class="mm-compass">N</span>
+  <canvas id="minimap" width="148" height="148"></canvas>
+</div>
+<div id="wasm-tag">Loading Rust/WASM...</div>
+
+<!-- MAIN MENU -->
+<div class="screen menu-bg" id="scr-menu">
+  <div class="menu-stack">
+    <div class="logo-lockup">
+      <svg class="logo-crest" viewBox="0 0 120 44" aria-hidden="true">
+        <path d="M8 38 L36 14 L52 28 L68 10 L86 26 L112 38" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" opacity="0.85"/>
+        <circle cx="60" cy="20" r="9" fill="#0b1326" stroke="#8fd8ff" stroke-width="1.8"/>
+        <path d="M60 13 v14 M53 20 h14 M55 15 l10 10 M65 15 l-10 10" stroke="#cdeeff" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+      <h1 class="brand-title">FROSTLINE</h1>
+      <p class="brand-sub"><span></span>4 HERO VEHICLES • 5 MAPS • WINTER EDITION<span></span></p>
+    </div>
+
+    <div class="menu-actions">
+      <button class="nav-btn primary" id="btn-play-now">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        PLAY NOW
+      </button>
+      <button class="nav-btn" id="btn-cars">
+        <svg viewBox="0 0 24 24"><path d="M5 11l1.5-4.5h11L19 11v6h-2v-1.5H7V17H5v-6zm2.5 2a1.2 1.2 0 100 2.4 1.2 1.2 0 000-2.4zm9 0a1.2 1.2 0 100 2.4 1.2 1.2 0 000-2.4z" fill="currentColor"/></svg>
+        GARAGE
+      </button>
+      <button class="nav-btn" id="btn-maps">
+        <svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6.5a2.5 2.5 0 010 5z" fill="currentColor"/></svg>
+        MAPS
+      </button>
+    </div>
+
+    <div class="mode-strip">
+      <button class="mode-chip" data-ai="1">Duel • 1 AI</button>
+      <button class="mode-chip selected" data-ai="3">Practice • 3 AI</button>
+      <button class="mode-chip" data-ai="6">Classic • 6 AI</button>
+      <button class="mode-chip" data-ai="7">Festival • 7 AI</button>
+    </div>
+  </div>
+</div>
+
+<!-- MAP SELECT -->
+<div class="screen hidden" id="scr-maps">
+  <div class="glass-panel">
+    <div class="panel-head">
+      <button class="sys-btn" id="btn-map-back">← Back</button>
+      <div class="panel-title-wrap">
+        <h2>SELECT MAP</h2>
+        <p>Choose your battleground</p>
+      </div>
+      <button class="sys-btn" id="btn-map-glb">GLB</button>
+    </div>
+    <div class="map-grid" id="map-grid"></div>
+    <div class="panel-foot">
+      <button class="nav-btn gold" id="btn-map-next">CHOOSE VEHICLE ›</button>
+    </div>
+  </div>
+</div>
+
+<!-- PREMIUM 3D VEHICLE GARAGE -->
+<div class="screen pg-overlay hidden" id="scr-cars">
+  <!-- Top Nav -->
+  <div class="pg-top">
+    <div class="pg-top-left">
+      <button class="sys-btn" id="pg-btn-back">← Back</button>
+      <div class="pg-title"><b>FROSTLINE</b> <span>GARAGE</span></div>
+    </div>
+    <nav class="pg-tabs" id="pg-tabs">
+      <button data-tab="cars" class="active">CARS</button>
+      <button data-tab="upgrades">UPGRADES</button>
+      <button data-tab="customize">CUSTOMIZE</button>
+      <button data-tab="collection">COLLECTION</button>
+    </nav>
+    <div class="pg-profile">
+      <span class="pg-lvl">LV. 12</span>
+      <span class="pg-cur"><b id="pg-credits">12,500</b> CR</span>
+      <span class="pg-gem"><b>250</b> ◆</span>
+      <button class="sys-btn" id="pg-btn-glb">GLB</button>
+    </div>
+  </div>
+
+  <!-- Left Vehicle Info Panel -->
+  <aside class="pg-left">
+    <div class="pg-meta-row">
+      <span id="pg-code">CAR 01</span>
+      <span id="pg-rarity" class="pg-rarity r-rare">RARE</span>
+    </div>
+    <h2 id="pg-name">ARCTIC GT</h2>
+    <div class="pg-sub" id="pg-cat">Sports Coupe</div>
+    <p class="pg-desc" id="pg-desc"></p>
+    <div id="pg-lock-state" class="pg-owned">OWNED</div>
+    <div id="pg-stats" class="pg-stats"></div>
+  </aside>
+
+  <!-- Optional Drawer for Customize / Upgrades / Collection -->
+  <aside class="pg-drawer hidden" id="pg-drawer"></aside>
+
+  <!-- Right Action & Inspection Panel -->
+  <aside class="pg-right">
+    <button class="pg-act primary" id="pg-btn-select">SELECT VEHICLE</button>
+    <button class="pg-act" id="pg-btn-customize">CUSTOMIZE</button>
+    <button class="pg-act" id="pg-btn-upgrade">UPGRADE</button>
+    <button class="pg-act gold" id="pg-btn-drive">TEST DRIVE</button>
+    <div class="pg-inspect">
+      <div class="pg-ins-label">INSPECT</div>
+      <div class="pg-pills">
+        <button id="pg-tog-rot" class="active">Auto-Rot</button>
+        <button id="pg-tog-hl" class="active">Lights</button>
+        <button id="pg-tog-br">Brakes</button>
+        <button id="pg-tog-wh">Spin</button>
+      </div>
+      <div class="pg-pills" id="pg-cams">
+        <button data-cam="hero" class="active">Hero</button>
+        <button data-cam="rear">Rear</button>
+        <button data-cam="side">Side</button>
+        <button data-cam="wheel">Wheel</button>
+        <button data-cam="top">Top</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom 10-Car Carousel -->
+  <div class="pg-bottom">
+    <div class="pg-carousel" id="pg-carousel"></div>
+  </div>
+</div>
+
+<!-- IN-GAME HUD -->
+<div class="hud hidden" id="hud-root">
+  <div class="hud-top">
+    <div class="hud-top-left">
+      <div class="match-strip">
+        <div class="ms-item">
+          <svg viewBox="0 0 24 24" class="hud-ico ice"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <div><b id="s-alive">4/4</b><small>ALIVE</small></div>
+        </div>
+        <span class="ms-sep"></span>
+        <div class="ms-item">
+          <svg viewBox="0 0 24 24" class="hud-ico"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="currentColor" stroke-width="1.8"/></svg>
+          <div><b id="s-elims">0</b><small>ELIMS</small></div>
+        </div>
+        <span class="ms-sep"></span>
+        <div class="ms-item">
+          <svg viewBox="0 0 24 24" class="hud-ico"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3.5 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+          <div><b id="s-time">00:00</b><small>TIME</small></div>
+        </div>
+        <span class="ms-sep"></span>
+        <div class="ms-item">
+          <svg viewBox="0 0 24 24" class="hud-ico"><path d="M4 20V6l8-3 8 3v14M8 20v-7h8v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <div><b id="s-cp">0/8</b><small>GATES</small></div>
+        </div>
+      </div>
+
+      <div class="weather-pill">
+        <svg viewBox="0 0 24 24" class="hud-ico ice small"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <div class="weather-copy">
+          <b id="s-weather">1/4 Light snow</b>
+          <i class="weather-bar"><span id="weather-fill" style="width:25%"></span></i>
+        </div>
+      </div>
+    </div>
+
+    <div class="sys-strip">
+      <span class="sys-pill" id="s-fps">-- FPS</span>
+      <button class="sys-btn" id="btn-sound">Sound On</button>
+      <button class="sys-btn" id="btn-quality">Med</button>
+      <button class="sys-btn icon-only" id="btn-pause" title="Pause">❚❚</button>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <!-- Integrated Hull + Semicircular Speed Instrument Cluster -->
+    <div class="cluster">
+      <div class="hull-block">
+        <div class="hull-head">
+          <svg viewBox="0 0 24 24" class="shield-ico"><path d="M12 2l8 3.5v6c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5v-6L12 2z" fill="currentColor" opacity="0.22"/><path d="M12 2l8 3.5v6c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5v-6L12 2z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          <div>
+            <small>HULL</small>
+            <b id="s-hp">200/200</b>
+          </div>
+        </div>
+        <div class="hp-bar"><i id="hp-fill" style="width:100%"></i></div>
+        <div class="hull-meta">
+          <span>Trail <b id="s-trail">6s</b></span>
+          <span>•</span>
+          <span>Shield <b id="s-shield">Empty</b></span>
+        </div>
+      </div>
+
+      <div class="speedo">
+        <svg viewBox="0 0 120 76" class="speedo-svg" aria-hidden="true">
+          <path d="M14 66 A 46 46 0 0 1 106 66" fill="none" stroke="rgba(180,205,235,0.22)" stroke-width="6" stroke-linecap="round"/>
+          <path id="spd-arc" d="M14 66 A 46 46 0 0 1 106 66" fill="none" stroke="url(#spdGrad)" stroke-width="6" stroke-linecap="round" stroke-dasharray="145" stroke-dashoffset="145"/>
+          <defs>
+            <linearGradient id="spdGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#58cfff"/>
+              <stop offset="70%" stop-color="#a6e6ff"/>
+              <stop offset="100%" stop-color="#ffc857"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <div class="speedo-val">
+          <b id="s-spd">0</b>
+          <small><span id="s-gear" class="gear-tag">D</span> km/h</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- Two Compact Futuristic Ability Indicators -->
+    <div class="abilities">
+      <button class="ab frost" id="ab-frost">
+        <svg viewBox="0 0 24 24" class="ab-ico"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <div class="ab-text">
+          <b>FROST</b>
+          <small id="s-frost">×2</small>
+          <kbd>Space</kbd>
+        </div>
+      </button>
+      <button class="ab boost" id="ab-boost">
+        <svg viewBox="0 0 24 24" class="ab-ico"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></svg>
+        <div class="ab-text">
+          <b>BOOST</b>
+          <small id="s-boost">Ready</small>
+          <kbd>Shift</kbd>
+        </div>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="touch-controls" id="touch-ui">
+  <div class="touch-cluster">
+    <button class="tbtn" id="t-left">◀</button>
+    <button class="tbtn" id="t-right">▶</button>
+  </div>
+  <div class="touch-cluster">
+    <button class="tbtn" id="t-back">BRK</button>
+    <button class="tbtn" id="t-gas">GAS</button>
+  </div>
+</div>
+
+<div class="screen hidden" id="scr-pause">
+  <div class="glass-panel compact">
+    <h2 style="margin:0 0 18px;letter-spacing:4px">PAUSED</h2>
+    <div class="panel-foot col">
+      <button class="nav-btn primary" id="btn-resume">RESUME</button>
+      <button class="nav-btn" id="btn-restart-p">RESTART</button>
+      <button class="nav-btn" id="btn-menu-p">MAIN MENU</button>
+    </div>
+  </div>
+</div>
+
+<div class="screen hidden" id="scr-end">
+  <div class="glass-panel compact">
+    <h1 class="brand-title" id="end-title" style="font-size:40px">VICTORY</h1>
+    <p class="brand-sub" id="end-sub">Last driver standing</p>
+    <p id="end-stats" class="end-stats"></p>
+    <div class="panel-foot">
+      <button class="nav-btn primary" id="btn-replay">PLAY AGAIN</button>
+      <button class="nav-btn" id="btn-menu-e">MAIN MENU</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body></html>

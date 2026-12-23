@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>IRONCLAD — 3D Muscle Racing Coupe Studio</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #090807; font-family: 'Segoe UI', system-ui, sans-serif; color: #f5f0eb; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud {
+      position: fixed; inset: 0; pointer-events: none;
+      display: flex; flex-direction: column; justify-content: space-between; padding: 18px 22px;
+    }
+    .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .badge {
+      background: rgba(18, 12, 8, 0.76); border: 1px solid rgba(251, 146, 60, 0.36);
+      border-radius: 10px; padding: 10px 16px; pointer-events: auto;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+    .badge h1 { font-size: 20px; letter-spacing: 0.24em; font-weight: 800; color: #fff4e8; }
+    .badge p { font-size: 11px; letter-spacing: 0.14em; color: #fb923c; margin-top: 2px; text-transform: uppercase; }
+    .btns { display: flex; gap: 8px; flex-wrap: wrap; pointer-events: auto; }
+    button {
+      background: rgba(20, 14, 10, 0.84); color: #f1e3d3;
+      border: 1px solid rgba(251, 146, 60, 0.30); border-radius: 7px;
+      padding: 7px 13px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em;
+      cursor: pointer; transition: 0.15s;
+    }
+    button:hover { border-color: #fb923c; color: #fff; }
+    button.active { background: #c2410c; border-color: #fdba74; color: #fff; }
+    button.gold { background: linear-gradient(180deg, #ea580c, #9a3412); border-color: #fdba74; color: #fff; }
+    .hint { font-size: 10.5px; color: rgba(240,220,200,0.58); letter-spacing: 0.06em; align-self: flex-end; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="hud">
+    <div class="row">
+      <div class="badge">
+        <h1>IRONCLAD</h1>
+        <p>American Muscle Racing Coupe • Interactive 3D Asset</p>
+      </div>
+      <div class="btns">
+        <button id="btn-export" class="gold">Export GLB</button>
+      </div>
+    </div>
+    <div class="row" style="align-items:flex-end">
+      <div class="btns">
+        <button data-cam="hero" class="active">Hero 3/4</button>
+        <button data-cam="rear">Rear 3/4</button>
+        <button data-cam="side">Profile</button>
+        <button data-cam="front">Front Grille</button>
+        <button data-cam="wheel">Wheel / Brake</button>
+        <button data-cam="top">Overhead</button>
+      </div>
+      <span class="hint">Drag: orbit • Scroll: zoom • Right-drag: pan</span>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    document.body.prepend(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#090807');
+    scene.fog = new THREE.Fog('#090807', 13, 32);
+
+    const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.06, 120);
+    camera.position.set(4.75, 1.42, 4.05);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.492;
+    controls.minDistance = 1.1;
+    controls.maxDistance = 12;
+    controls.target.set(0.0, 0.56, 0);
+
+    // ---- Studio Softbox Environment (Warm Amber + Neutral White) ----
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color('#120e0b');
+    const sb = (w, h, color, x, y, z, rx = 0, ry = 0) => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+      );
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, 0);
+      envScene.add(m);
+    };
+    sb(16, 2.8, '#fff7ed', 0, 8.4, 0, Math.PI / 2, 0);       // warm overhead softbox
+    sb(14, 1.3, '#fdba74', 0, 4.5, 8.8, 0.35, 0);           // warm amber side strip
+    sb(14, 1.3, '#f1f5f9', 0, 4.3, -8.8, -0.35, 0);         // neutral white strip
+    sb(3.5, 10, '#fff4e6', 9.6, 3.6, 0, 0, Math.PI / 2);    // nose fill
+    sb(3.5, 8, '#ef4444', -9.6, 2.4, 0, 0, Math.PI / 2);    // subtle red tail reflection
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+
+    // ---- Studio Lights ----
+    const hemi = new THREE.HemisphereLight('#ffe8cc', '#1f1914', 0.85);
+    const key = new THREE.DirectionalLight('#ffedd5', 2.7);
+    key.position.set(5.8, 7.2, 4.8);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.camera.near = 1;
+    key.shadow.camera.far = 22;
+    const sc = 4.6;
+    key.shadow.camera.left = -sc;
+    key.shadow.camera.right = sc;
+    key.shadow.camera.top = sc;
+    key.shadow.camera.bottom = -sc;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.02;
+
+    const fillWhite = new THREE.DirectionalLight('#f8fafc', 1.25);
+    fillWhite.position.set(-4.5, 3.8, 5.5);
+
+    const rimAmber = new THREE.DirectionalLight('#fb923c', 1.55);
+    rimAmber.position.set(-5.6, 3.2, -4.6);
+
+    const tailGlow = new THREE.PointLight('#dc2626', 0.85, 4.0, 2);
+    tailGlow.position.set(-2.65, 0.68, 0);
+
+    scene.add(hemi, key, fillWhite, rimAmber, tailGlow);
+
+    // Subtle matte-satin dark studio floor
+    const floorCanvas = document.createElement('canvas');
+    floorCanvas.width = 512; floorCanvas.height = 512;
+    const fctx = floorCanvas.getContext('2d');
+    const fgrad = fctx.createRadialGradient(256, 256, 30, 256, 256, 256);
+    fgrad.addColorStop(0, '#1e1915');
+    fgrad.addColorStop(0.55, '#100d0b');
+    fgrad.addColorStop(1, '#090807');
+    fctx.fillStyle = fgrad;
+    fctx.fillRect(0, 0, 512, 512);
+    const floorTex = new THREE.CanvasTexture(floorCanvas);
+    floorTex.colorSpace = THREE.SRGBColorSpace;
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(28, 72),
+      new THREE.MeshPhysicalMaterial({
+        map: floorTex, metalness: 0.2, roughness: 0.62,
+        clearcoat: 0.14, clearcoatRoughness: 0.55, envMapIntensity: 0.4
+      })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // ---- Procedural Textures ----
+    function makeHoneycombTex() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = '#070709';
+      g.fillRect(0, 0, 128, 64);
+      g.strokeStyle = '#2c2f36';
+      g.lineWidth = 2;
+      const r = 6;
+      for (let row = 0; row < 10; row++) {
+        for (let col = 0; col < 14; col++) {
+          const cx = col * r * 1.7 + (row % 2 ? r * 0.85 : 0);
+          const cy = row * r * 1.45;
+          g.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+            const px = cx + Math.cos(a) * r * 0.8;
+            const py = cy + Math.sin(a) * r * 0.8;
+            i === 0 ? g.moveTo(px, py) : g.lineTo(px, py);
+          }
+          g.closePath();
+          g.stroke();
+        }
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(3, 1);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+
+    function makeCarbonTex() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = '#0f1014';
+      g.fillRect(0, 0, 64, 64);
+      for (let y = 0; y < 64; y += 8) {
+        for (let x = 0; x < 64; x += 8) {
+          const alt = ((x + y) / 8) % 2 === 0;
+          g.fillStyle = alt ? '#23262e' : '#13151a';
+          g.fillRect(x, y, 7, 4);
+          g.fillStyle = alt ? '#16181f' : '#2a2d36';
+          g.fillRect(x, y + 4, 7, 4);
+        }
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(8, 8);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+
+    const honeycombTex = makeHoneycombTex();
+    const carbonTex = makeCarbonTex();
+
+    // ---- Materials ----
+    const paintOrange = new THREE.MeshPhysicalMaterial({
+      color: '#c2410c', metalness: 0.72, roughness: 0.20,
+      clearcoat: 1.0, clearcoatRoughness: 0.055, envMapIntensity: 1.2
+    });
+    const matteBlack = new THREE.MeshStandardMaterial({ color: '#141518', metalness: 0.14, roughness: 0.74 });
+    const glossBlack = new THREE.MeshPhysicalMaterial({ color: '#0c0d10', metalness: 0.25, roughness: 0.18, clearcoat: 0.9 });
+    const carbonMat = new THREE.MeshPhysicalMaterial({
+      map: carbonTex, color: '#2b2d36', metalness: 0.25, roughness: 0.28, clearcoat: 0.85
+    });
+    const meshMat = new THREE.MeshStandardMaterial({ map: honeycombTex, roughness: 0.58, metalness: 0.45 });
+    const aluPolished = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.95, roughness: 0.14 });
+    const brushedMetal = new THREE.MeshStandardMaterial({ color: '#9ca3af', metalness: 0.84, roughness: 0.32 });
+    const rotorMat = new THREE.MeshStandardMaterial({ color: '#5c6068', metalness: 0.8, roughness: 0.36 });
+    const caliperOrange = new THREE.MeshPhysicalMaterial({ color: '#ea580c', metalness: 0.45, roughness: 0.25, clearcoat: 0.9 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: '#111215', roughness: 0.88, metalness: 0.05 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: '#0a0d14', metalness: 0.15, roughness: 0.05,
+      transparent: true, opacity: 0.72, clearcoat: 1.0, envMapIntensity: 1.35
+    });
+    const headLed = new THREE.MeshStandardMaterial({ color: '#f8fcff', emissive: '#fff7ed', emissiveIntensity: 2.3, roughness: 0.1 });
+    const tailRed = new THREE.MeshStandardMaterial({ color: '#dc2626', emissive: '#b91c1c', emissiveIntensity: 1.75, roughness: 0.18 });
+    const leatherDark = new THREE.MeshStandardMaterial({ color: '#151518', roughness: 0.72, metalness: 0.08 });
+    const stitchOrange = new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.5 });
+
+    // ---- Helpers ----
+    function extrudeCentered(shape, depth, bev, mat) {
+      const g = new THREE.ExtrudeGeometry(shape, {
+        depth: depth - bev * 2,
+        bevelEnabled: bev > 0,
+        bevelThickness: bev,
+        bevelSize: bev,
+        bevelSegments: 4,
+        curveSegments: 24
+      });
+      g.translate(0, 0, -(depth - bev * 2) / 2);
+      const m = new THREE.Mesh(g, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    }
+    const archCut = (sh, cx, cy, r) => sh.absarc(cx, cy, r, Math.PI, 0, true);
+    function addBox(parent, w, h, d, x, y, z, mat, rx = 0, ry = 0, rz = 0) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, rz);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    }
+
+    // ---- Build IRONCLAD ----
+    const car = new THREE.Group();
+    scene.add(car);
+
+    const fAxle = 1.42;
+    const rAxle = -1.36;
+    const fRad = 0.358;   // 20-inch front
+    const rRad = 0.388;   // 21-inch wide rear
+    const fArchR = fRad + 0.044;
+    const rArchR = rRad + 0.048;
+
+    // 1. Main muscle coupe body with circular wheel-arch cutouts
+    const body = new THREE.Shape();
+    body.moveTo(-2.30, 0.28);
+    body.lineTo(rAxle - rArchR, 0.22);
+    archCut(body, rAxle, rRad, rArchR);
+    body.lineTo(fAxle - fArchR, 0.20);
+    archCut(body, fAxle, fRad, fArchR);
+    body.lineTo(2.26, 0.20);
+    body.lineTo(2.36, 0.38);
+    body.lineTo(2.32, 0.68);                     // aggressive vertical muscle nose
+    body.quadraticCurveTo(1.92, 0.80, 0.72, 0.85); // long sculpted power bonnet
+    body.lineTo(-1.38, 0.89);                    // flat beltline
+    body.quadraticCurveTo(-2.18, 0.90, -2.36, 0.72); // muscular short rear deck
+    body.lineTo(-2.34, 0.34);
+    body.closePath();
+    car.add(extrudeCentered(body, 1.88, 0.075, paintOrange));
+
+    // Matte-black bonnet centre section & raised power bulge + twin heat extraction vents
+    addBox(car, 1.56, 0.06, 0.96, 1.48, 0.855, 0, matteBlack, 0, 0, -0.042);
+    addBox(car, 1.06, 0.055, 0.62, 1.38, 0.895, 0, matteBlack, 0, 0, -0.042);
+    for (const s of [-1, 1]) {
+      // Twin functional heat extraction vents
+      addBox(car, 0.42, 0.024, 0.14, 1.48, 0.92, s * 0.22, glossBlack, 0, 0, -0.042);
+      for (let i = 0; i < 4; i++) {
+        addBox(car, 0.03, 0.028, 0.12, 1.34 + i * 0.09, 0.928, s * 0.22, matteBlack, 0, 0, 0.22);
+      }
+    }
+
+    // 2. Low fastback cabin & contrasting black roof
+    const cabin = new THREE.Shape();
+    cabin.moveTo(-1.52, 0.86);
+    cabin.lineTo(-0.78, 1.27);
+    cabin.lineTo(0.24, 1.29);
+    cabin.lineTo(0.80, 0.84);
+    cabin.closePath();
+    car.add(extrudeCentered(cabin, 1.46, 0.065, glassMat));
+
+    // Contrasting black roof cap + orange A/C pillars
+    addBox(car, 1.12, 0.055, 1.34, -0.28, 1.295, 0, matteBlack);
+    for (const s of [-1, 1]) {
+      addBox(car, 0.72, 0.06, 0.08, 0.50, 1.06, s * 0.68, paintOrange, 0, 0, -0.66);
+      addBox(car, 0.88, 0.06, 0.14, -1.16, 1.08, s * 0.68, paintOrange, 0, 0, 0.52);
+    }
+
+    // 3. Flared fenders, rear quarters, side skirts, fender vents & mirrors
+    for (const s of [-1, 1]) {
+      const ff = new THREE.Shape();
+      ff.moveTo(fAxle - fArchR - 0.12, 0.22);
+      ff.lineTo(fAxle - fArchR, 0.20); archCut(ff, fAxle, fRad, fArchR + 0.012);
+      ff.lineTo(2.26, 0.20);
+      ff.lineTo(2.28, 0.66);
+      ff.quadraticCurveTo(1.56, 0.86, 0.86, 0.80);
+      ff.closePath();
+      const ffM = extrudeCentered(ff, 0.20, 0.04, paintOrange);
+      ffM.position.z = s * 0.94;
+      car.add(ffM);
+
+      const rh = new THREE.Shape();
+      rh.moveTo(-2.30, 0.26);
+      rh.lineTo(rAxle - rArchR, 0.22); archCut(rh, rAxle, rRad, rArchR + 0.012);
+      rh.lineTo(rAxle + rArchR + 0.22, 0.22);
+      rh.quadraticCurveTo(-0.78, 0.76, -1.18, 0.88);
+      rh.quadraticCurveTo(-2.06, 0.92, -2.32, 0.70);
+      rh.closePath();
+      const rhM = extrudeCentered(rh, 0.26, 0.045, paintOrange);
+      rhM.position.z = s * 0.95;
+      car.add(rhM);
+
+      // Black side skirt
+      addBox(car, 2.02, 0.08, 0.16, 0.04, 0.20, s * 0.99, matteBlack);
+      // Functional front fender extraction vent
+      addBox(car, 0.26, 0.24, 0.05, 0.86, 0.56, s * 0.985, glossBlack);
+      // Recessed door handle
+      addBox(car, 0.20, 0.036, 0.025, -0.18, 0.74, s * 0.96, glossBlack);
+      // Black side mirror
+      addBox(car, 0.16, 0.09, 0.18, 0.54, 0.88, s * 0.98, glossBlack);
+    }
+
+    // 4. Front: rectangular honeycomb grille, 4 LED headlights, deep intake & carbon splitter
+    addBox(car, 0.08, 0.26, 1.06, 2.42, 0.56, 0, meshMat);
+    addBox(car, 0.06, 0.28, 1.12, 2.40, 0.56, 0, glossBlack);
+    addBox(car, 0.08, 0.22, 1.02, 2.445, 0.56, 0, meshMat);
+    addBox(car, 0.10, 0.20, 1.24, 2.40, 0.29, 0, meshMat);
+    addBox(car, 0.50, 0.044, 2.10, 2.34, 0.175, 0, carbonMat);
+    for (const s of [-1, 1]) {
+      // Wide bumper corner intakes
+      addBox(car, 0.10, 0.20, 0.28, 2.38, 0.29, s * 0.80, glossBlack);
+      // 2 individually detailed LED headlight elements per side (4 total!)
+      for (const offset of [0.64, 0.82]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.014, 10, 22), headLed);
+        ring.position.set(2.445, 0.565, s * offset);
+        ring.rotation.y = Math.PI / 2;
+        car.add(ring);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.056, 18), glossBlack);
+        lens.position.set(2.438, 0.565, s * offset);
+        lens.rotation.y = Math.PI / 2;
+        car.add(lens);
+      }
+    }
+
+    // 5. Rear: continuous red LED tail panel, ducktail spoiler, black valance, diffuser & quad round exhausts
+    addBox(car, 0.22, 0.09, 1.88, -2.28, 0.91, 0, matteBlack, 0, 0, -0.22);
+    addBox(car, 0.08, 0.20, 1.86, -2.41, 0.67, 0, glossBlack);
+    addBox(car, 0.05, 0.095, 1.74, -2.445, 0.67, 0, tailRed);
+    addBox(car, 0.22, 0.26, 1.88, -2.30, 0.30, 0, matteBlack);
+    for (let i = -2; i <= 2; i++) {
+      addBox(car, 0.28, 0.18, 0.03, -2.34, 0.25, i * 0.20, carbonMat, 0, 0, 0.18);
+    }
+    // 4 large round exhaust tips
+    for (const z of [-0.74, -0.56, 0.56, 0.74]) {
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.24, 20), aluPolished);
+      tip.rotation.z = Math.PI / 2;
+      tip.position.set(-2.38, 0.28, z);
+      car.add(tip);
+      const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.25, 16), glossBlack);
+      hole.rotation.z = Math.PI / 2;
+      hole.position.set(-2.385, 0.28, z);
+      car.add(hole);
+    }
+
+    // 6. Interior: black leather seats w/ orange stitching, brushed-metal dash, circular vents & wheel
+    addBox(car, 1.50, 0.10, 1.24, -0.22, 0.44, 0, leatherDark);
+    for (const s of [-1, 1]) {
+      addBox(car, 0.48, 0.10, 0.40, -0.34, 0.52, s * 0.32, leatherDark);
+      addBox(car, 0.12, 0.48, 0.38, -0.56, 0.76, s * 0.32, leatherDark, 0, 0, 0.24);
+      addBox(car, 0.13, 0.44, 0.025, -0.555, 0.76, s * 0.32, stitchOrange, 0, 0, 0.24);
+    }
+    addBox(car, 0.38, 0.20, 1.28, 0.36, 0.76, 0, leatherDark);
+    addBox(car, 0.06, 0.06, 1.18, 0.18, 0.80, 0, brushedMetal);
+    for (const vz of [-0.46, -0.14, 0.14, 0.46]) {
+      const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.04, 16), brushedMetal);
+      vent.rotation.z = Math.PI / 2;
+      vent.position.set(0.16, 0.76, vz);
+      car.add(vent);
+    }
+    const wheelRing = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.018, 10, 24), leatherDark);
+    wheelRing.rotation.y = Math.PI / 2;
+    wheelRing.position.set(0.08, 0.74, 0.32);
+    car.add(wheelRing);
+
+    // 7. 20" front & 21" wide rear deep-dish multi-spoke forged wheels + orange calipers
+    function buildMuscleWheel(x, z, r, w, isFront) {
+      const steer = new THREE.Group();
+      steer.position.set(x, r, z);
+      car.add(steer);
+
+      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.62, 0.038, 28), rotorMat);
+      rotor.rotation.x = Math.PI / 2;
+      rotor.position.z = z > 0 ? w / 2 - 0.095 : -w / 2 + 0.095;
+      steer.add(rotor);
+
+      const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.22, 0.08), caliperOrange);
+      caliper.position.set(isFront ? -r * 0.45 : r * 0.45, 0.03, z > 0 ? w / 2 - 0.07 : -w / 2 + 0.07);
+      caliper.rotation.z = isFront ? 0.2 : -0.2;
+      steer.add(caliper);
+
+      const spin = new THREE.Group();
+      steer.add(spin);
+
+      const tubeR = r * 0.175;
+      const tire = new THREE.Mesh(new THREE.TorusGeometry(r - tubeR, tubeR, 18, 40), rubberMat);
+      tire.scale.z = w / (tubeR * 2);
+      tire.castShadow = true;
+      spin.add(tire);
+
+      // Deep-dish polished outer rim barrel
+      const dish = new THREE.Mesh(
+        new THREE.CylinderGeometry(r * 0.72, r * 0.72, w * 0.92, 32, 1, true),
+        new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.95, roughness: 0.15, side: THREE.DoubleSide })
+      );
+      dish.rotation.x = Math.PI / 2;
+      spin.add(dish);
+
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(r * 0.70, 0.018, 12, 36), aluPolished);
+      lip.position.z = z > 0 ? w / 2 + 0.002 : -w / 2 - 0.002;
+      spin.add(lip);
+
+      // 10 black forged multi-spokes recessed inside deep dish
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2;
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(r * 0.64, 0.032, 0.024), glossBlack);
+        spoke.position.set(Math.cos(ang) * r * 0.36, Math.sin(ang) * r * 0.36, z > 0 ? w / 2 - 0.032 : -w / 2 + 0.032);
+        spoke.rotation.z = ang;
+        spin.add(spoke);
+      }
+
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.04, 16), caliperOrange);
+      cap.rotation.x = Math.PI / 2;
+      cap.position.z = z > 0 ? w / 2 - 0.022 : -w / 2 + 0.022;
+      spin.add(cap);
+    }
+
+    buildMuscleWheel(fAxle, 0.92, fRad, 0.275, true);
+    buildMuscleWheel(fAxle, -0.92, fRad, 0.275, true);
+    buildMuscleWheel(rAxle, 0.95, rRad, 0.345, false);
+    buildMuscleWheel(rAxle, -0.95, rRad, 0.345, false);
+
+    // ---- Subtle Post-Processing Bloom ----
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.16, 0.35, 1.15));
+    composer.addPass(new OutputPass());
+
+    // ---- Camera Presets ----
+    const CAMS = {
+      hero:  { p: [4.75, 1.42, 4.05],  t: [0.0, 0.56, 0] },
+      rear:  { p: [-4.65, 1.38, -3.75], t: [-0.2, 0.56, 0] },
+      side:  { p: [0.0, 1.05, 5.75],   t: [0.0, 0.56, 0] },
+      front: { p: [4.65, 0.95, 0.0],   t: [1.6, 0.54, 0] },
+      wheel: { p: [1.60, 0.46, 2.08],  t: [1.42, 0.36, 0.92] },
+      top:   { p: [0.2, 8.2, 0.9],     t: [0.0, 0.38, 0] },
+    };
+    let targetPos = null, targetLook = null;
+    window.__setCam = (name) => {
+      const c = CAMS[name];
+      if (!c) return;
+      camera.position.set(...c.p);
+      controls.target.set(...c.t);
+      targetPos = null; targetLook = null;
+      controls.update();
+      document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('active', b.dataset.cam === name));
+    };
+    document.querySelectorAll('[data-cam]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const c = CAMS[btn.dataset.cam];
+        targetPos = new THREE.Vector3(...c.p);
+        targetLook = new THREE.Vector3(...c.t);
+      });
+    });
+
+    document.getElementById('btn-export').addEventListener('click', () => {
+      new GLTFExporter().parse(car, (buf) => {
+        const blob = new Blob([buf], { type: 'model/gltf-binary' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'ironclad.glb';
+        a.click();
+      }, (err) => console.error(err), { binary: true });
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+      composer.setSize(innerWidth, innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (targetPos) {
+        camera.position.lerp(targetPos, 0.1);
+        controls.target.lerp(targetLook, 0.1);
+        if (camera.position.distanceTo(targetPos) < 0.02) { targetPos = null; targetLook = null; }
+      }
+      controls.update();
+      composer.render();
+    }
+    animate();
+  </script>
+</body>
+</html>
