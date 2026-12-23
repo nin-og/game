@@ -5,45 +5,60 @@
 <title>FROSTLINE — 3D Winter Arcade Combat</title>
 </head><body>
 <div id="warn">⚠ TRAIL NEARBY</div>
+<div id="dmg-flash" aria-hidden="true"></div>
+<div id="hud-toast" class="hud-toast hidden"></div>
 <div id="minimap-wrap" class="minimap-wrap">
   <span class="mm-compass">N</span>
   <canvas id="minimap" width="148" height="148"></canvas>
 </div>
 <div id="wasm-tag">Loading Rust/WASM...</div>
 
-<!-- MAIN MENU -->
+<!-- MAIN MENU (Kinetix Obsidian Atelier × Live Alpine 3D) -->
 <div class="screen menu-bg" id="scr-menu">
-  <div class="menu-stack">
-    <div class="logo-lockup">
-      <svg class="logo-crest" viewBox="0 0 120 44" aria-hidden="true">
-        <path d="M8 38 L36 14 L52 28 L68 10 L86 26 L112 38" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" opacity="0.85"/>
-        <circle cx="60" cy="20" r="9" fill="#0b1326" stroke="#8fd8ff" stroke-width="1.8"/>
-        <path d="M60 13 v14 M53 20 h14 M55 15 l10 10 M65 15 l-10 10" stroke="#cdeeff" stroke-width="1.4" stroke-linecap="round"/>
-      </svg>
-      <h1 class="brand-title">FROSTLINE</h1>
-      <p class="brand-sub"><span></span>4 HERO VEHICLES • 5 MAPS • WINTER EDITION<span></span></p>
+  <div class="menu-frame">
+    <div class="menu-top-bar">
+      <div class="menu-chip-meta">SEASON I • WINTER EDITION</div>
+      <div class="menu-chip-meta muted">RUST/WASM • 60 FPS</div>
     </div>
 
-    <div class="menu-actions">
-      <button class="nav-btn primary" id="btn-play-now">
-        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
-        PLAY NOW
-      </button>
-      <button class="nav-btn" id="btn-cars">
-        <svg viewBox="0 0 24 24"><path d="M5 11l1.5-4.5h11L19 11v6h-2v-1.5H7V17H5v-6zm2.5 2a1.2 1.2 0 100 2.4 1.2 1.2 0 000-2.4zm9 0a1.2 1.2 0 100 2.4 1.2 1.2 0 000-2.4z" fill="currentColor"/></svg>
-        GARAGE
-      </button>
-      <button class="nav-btn" id="btn-maps">
-        <svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6.5a2.5 2.5 0 010 5z" fill="currentColor"/></svg>
-        MAPS
-      </button>
+    <div class="menu-hero">
+      <div class="logo-lockup">
+        <svg class="logo-crest" viewBox="0 0 140 46" aria-hidden="true">
+          <path d="M8 38 L38 14 L56 28 L70 9 L84 28 L102 14 L132 38" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" opacity="0.9"/>
+          <circle cx="70" cy="22" r="9.5" fill="#090c14" stroke="#c9a875" stroke-width="1.6"/>
+          <path d="M70 15 v14 M63 22 h14 M65 17 l10 10 M75 17 l-10 10" stroke="#e9f4ff" stroke-width="1.35" stroke-linecap="round"/>
+        </svg>
+        <h1 class="brand-title">FROSTLINE</h1>
+        <div class="brand-rule"><i></i></div>
+        <p class="brand-sub">8 HERO VEHICLES • 5 MAPS • WINTER ARCADE COMBAT</p>
+      </div>
+
+      <div class="menu-actions">
+        <button class="nav-btn primary" id="btn-play-now">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+          PLAY NOW
+        </button>
+        <div class="menu-sub-actions">
+          <button class="nav-btn" id="btn-cars">
+            <svg viewBox="0 0 24 24"><path d="M5 11l1.5-4.5h11L19 11v6h-2v-1.5H7V17H5v-6zm2.5 2a1.2 1.2 0 100 2.4 1.2 1.2 0 000-2.4zm9 0a1.2 1.2 0 100 2.4 1.2 1.2 0 000-2.4z" fill="currentColor"/></svg>
+            GARAGE
+          </button>
+          <button class="nav-btn" id="btn-maps">
+            <svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6.5a2.5 2.5 0 010 5z" fill="currentColor"/></svg>
+            MAPS
+          </button>
+        </div>
+      </div>
     </div>
 
-    <div class="mode-strip">
-      <button class="mode-chip" data-ai="1">Duel • 1 AI</button>
-      <button class="mode-chip selected" data-ai="3">Practice • 3 AI</button>
-      <button class="mode-chip" data-ai="6">Classic • 6 AI</button>
-      <button class="mode-chip" data-ai="7">Festival • 7 AI</button>
+    <div class="menu-bottom-bar">
+      <div class="mode-strip">
+        <button class="mode-chip" data-ai="1">DUEL • 1 AI</button>
+        <button class="mode-chip selected" data-ai="3">PRACTICE • 3 AI</button>
+        <button class="mode-chip" data-ai="6">CLASSIC • 6 AI</button>
+        <button class="mode-chip" data-ai="7">FESTIVAL • 7 AI</button>
+      </div>
+      <div class="menu-tagline">RACE • DRIFT • SURVIVE</div>
     </div>
   </div>
 </div>
@@ -104,31 +119,33 @@
   <!-- Optional Drawer for Customize / Upgrades / Collection -->
   <aside class="pg-drawer hidden" id="pg-drawer"></aside>
 
-  <!-- Right Action & Inspection Panel -->
+  <!-- Right Action Panel (Clean & Minimal) -->
   <aside class="pg-right">
     <button class="pg-act primary" id="pg-btn-select">SELECT VEHICLE</button>
     <button class="pg-act" id="pg-btn-customize">CUSTOMIZE</button>
     <button class="pg-act" id="pg-btn-upgrade">UPGRADE</button>
     <button class="pg-act gold" id="pg-btn-drive">TEST DRIVE</button>
-    <div class="pg-inspect">
-      <div class="pg-ins-label">INSPECT</div>
-      <div class="pg-pills">
-        <button id="pg-tog-rot" class="active">Auto-Rot</button>
-        <button id="pg-tog-hl" class="active">Lights</button>
-        <button id="pg-tog-br">Brakes</button>
-        <button id="pg-tog-wh">Spin</button>
-      </div>
-      <div class="pg-pills" id="pg-cams">
-        <button data-cam="hero" class="active">Hero</button>
-        <button data-cam="rear">Rear</button>
-        <button data-cam="side">Side</button>
-        <button data-cam="wheel">Wheel</button>
-        <button data-cam="top">Top</button>
-      </div>
-    </div>
   </aside>
 
-  <!-- Bottom 10-Car Carousel -->
+  <!-- Compact Bottom-Center Inspection & Camera Bar -->
+  <div class="pg-inspect-bar">
+    <div class="pg-pills" id="pg-cams">
+      <button data-cam="hero" class="active">Hero</button>
+      <button data-cam="rear">Rear</button>
+      <button data-cam="side">Side</button>
+      <button data-cam="wheel">Wheel</button>
+      <button data-cam="top">Top</button>
+    </div>
+    <span class="pg-ins-sep"></span>
+    <div class="pg-pills">
+      <button id="pg-tog-rot" class="active">Auto-Rot</button>
+      <button id="pg-tog-hl" class="active">Lights</button>
+      <button id="pg-tog-br">Brakes</button>
+      <button id="pg-tog-wh">Spin</button>
+    </div>
+  </div>
+
+  <!-- Bottom 8-Car Carousel -->
   <div class="pg-bottom">
     <div class="pg-carousel" id="pg-carousel"></div>
   </div>

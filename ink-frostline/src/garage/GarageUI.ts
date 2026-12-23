@@ -39,6 +39,13 @@ export function initGarageUI(
     const v = SHOWROOM_VEHICLES[selectedId]!;
     const up = getUp(v.id);
     const unlocked = unlockedIds.has(v.id);
+    // Apply per-car signature accent tint across Garage UI + turntable LED ring
+    const accent = v.accentColor || v.defaultColor;
+    $('scr-cars').style.setProperty('--car-accent', accent);
+    const curCust = garage.getCustomization();
+    curCust.underglowColor = accent;
+    garage.applyCustomization(curCust);
+
     $('pg-code').textContent = v.code;
     $('pg-rarity').textContent = v.rarity;
     $('pg-rarity').className = `pg-rarity r-${v.rarity.toLowerCase()}`;
@@ -80,7 +87,8 @@ export function initGarageUI(
       const card = document.createElement('button');
       card.className = `pg-card ${selectedId === v.id ? 'selected' : ''} ${unlocked ? '' : 'locked'}`;
       card.innerHTML = `
-        <div class="pg-thumb" style="background:linear-gradient(135deg, ${v.defaultColor}, #0b1326 85%)">
+        <div class="pg-thumb">
+          <img src="./cars/car-${v.id}.jpg" alt="${v.name}" loading="lazy" />
           <span class="pg-thumb-code">${v.code.replace('CAR ', '#')}</span>
           ${unlocked ? '' : '<span class="pg-thumb-lock">🔒</span>'}
         </div>

@@ -189,10 +189,30 @@ export function bootGame() {
   function renderMapCards() {
     const el = $('map-grid');
     el.innerHTML = '';
+    const diffLabels = ['EASY', 'MEDIUM', 'HARD', 'MEDIUM', 'HARD'];
+    const diffLevels = [1, 2, 3, 2, 3];
     for (const m of MAP_DEFS) {
       const c = document.createElement('div');
-      c.className = 'pick-card' + (selectedMap === m.id ? ' selected' : '');
-      c.innerHTML = `<h3>${m.id + 1}. ${m.name}</h3><p>${m.desc}</p><span class="note">${m.hazardNote}</span>`;
+      c.className = 'pick-card map-card' + (selectedMap === m.id ? ' selected' : '');
+      const recBadge = m.id === 0 ? '<span class="mc-rec">★ RECOMMENDED</span>' : '';
+      const bars = [1, 2, 3].map(n => `<i class="${n <= (diffLevels[m.id] ?? 2) ? 'on' : ''}"></i>`).join('');
+      const gripPct = Math.round(m.gripMul * 100);
+      c.innerHTML = `
+        <div class="mc-thumb-wrap">
+          <img src="./maps/map-${m.id}.jpg" alt="${m.name}" loading="lazy" />
+          ${recBadge}
+          <span class="mc-num">0${m.id + 1}</span>
+        </div>
+        <div class="mc-body">
+          <h3>${m.name}</h3>
+          <p>${m.desc}</p>
+          <div class="mc-meta">
+            <span class="mc-diff">${bars} ${diffLabels[m.id] ?? 'MEDIUM'}</span>
+            <span class="mc-grip">GRIP ${gripPct}%</span>
+            <span class="mc-players">4–8</span>
+          </div>
+        </div>
+      `;
       c.onclick = () => { selectedMap = m.id; rebuildWorld(selectedMap); renderMapCards(); };
       el.appendChild(c);
     }
@@ -466,12 +486,35 @@ export function bootGame() {
   const cpEl = $('s-cp').parentElement!.parentElement!;
   const cpSep = cpEl.previousElementSibling as HTMLElement | null;
   const mmCtx = $<HTMLCanvasElement>('minimap').getContext('2d')!;
-  let hudTimer = 0;
+  const clusterEl = document.querySelector<HTMLElement>('.cluster');
+  let hudTimer = 0, lastHp = 200, lastKills = 0, toastTimer = 0, dmgTimer = 0;
   function updateHUD(force = false) {
     if (!force && hudTimer < 0.066) return;
     hudTimer = 0;
     const me = drivers[0];
     if (!me || !currentMap) return;
+    // Trigger damage vignette flash on HP drop
+    if (me.hp < lastHp && me.hp > 0) { dmgTimer = 0.35; }
+    lastHp = me.hp;
+    if (dmgTimer > 0) {
+      dmgTimer = Math.max(0, dmgTimer - 0.066);
+      $('dmg-flash').style.opacity = String((dmgTimer / 0.35) * 0.65);
+    } else {
+      $('dmg-flash').style.opacity = '0';
+    }
+    // Trigger sleek elimination toast on kill
+    if (me.kills > lastKills) {
+      lastKills = me.kills;
+      toastTimer = 2.6;
+      $('hud-toast').textContent = `ELIMINATION #${me.kills} • +250 CR`;
+      $('hud-toast').classList.remove('hidden');
+    }
+    if (toastTimer > 0) {
+      toastTimer = Math.max(0, toastTimer - 0.066);
+      if (toastTimer <= 0) $('hud-toast').classList.add('hidden');
+    }
+    clusterEl?.classList.toggle('low-hull', me.hp > 0 && me.hp <= 60);
+    clusterEl?.classList.toggle('boosting', me.boost > 0);
     $('s-alive').textContent = `${drivers.filter(d => d.alive).length}/${drivers.length}`;
     $('s-elims').textContent = String(me.kills);
     $('s-time').textContent = formatTime(matchTime);
@@ -489,6 +532,7 @@ export function bootGame() {
     $('s-boost').textContent = me.boost > 0 ? `${me.boost.toFixed(1)}s` : me.item ? 'Ready' : 'Empty';
     $('ab-frost').classList.toggle('spent', me.charges <= 0 || me.cool > 0);
     $('ab-boost').classList.toggle('spent', !me.item && me.boost <= 0);
+    $('ab-boost').classList.toggle('ready', !!me.item && me.boost <= 0);
     const totalCp = currentMap.checkpoints.length;
     cpEl.style.display = totalCp ? '' : 'none';
     if (cpSep?.classList.contains('ms-sep')) cpSep.style.display = totalCp ? '' : 'none';
@@ -511,6 +555,15 @@ export function bootGame() {
     mmCtx.strokeStyle = 'rgba(130, 190, 235, 0.16)'; mmCtx.lineWidth = 1;
     for (const rr of [22, 44, 64]) { mmCtx.beginPath(); mmCtx.arc(cx, cy, rr, 0, Math.PI * 2); mmCtx.stroke(); }
     mmCtx.beginPath(); mmCtx.moveTo(cx, 10); mmCtx.lineTo(cx, 138); mmCtx.moveTo(10, cy); mmCtx.lineTo(138, cy); mmCtx.stroke();
+    // Crisp metallic compass ticks
+    mmCtx.strokeStyle = 'rgba(201, 168, 117, 0.52)'; mmCtx.lineWidth = 1.6;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      mmCtx.beginPath();
+      mmCtx.moveTo(cx + Math.cos(a) * 60, cy + Math.sin(a) * 60);
+      mmCtx.lineTo(cx + Math.cos(a) * 68, cy + Math.sin(a) * 68);
+      mmCtx.stroke();
+    }
     for (const s of currentMap.steam) {
       mmCtx.fillStyle = 'rgba(95,230,220,0.38)';
       mmCtx.beginPath(); mmCtx.arc(cx + s.x * sc, cy + s.z * sc, s.r * sc, 0, Math.PI * 2); mmCtx.fill();
