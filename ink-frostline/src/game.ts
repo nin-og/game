@@ -68,6 +68,7 @@ export function bootGame() {
   let testDriveMode = false;
   let racePhase: RacePhase = 'go';
   let introIndex = 0;
+  let lastIntroIndex = -1;
   let introTimer = 0;
   let countdownTimer = 0;
   let lastCountdownNum = -1;
@@ -1182,11 +1183,10 @@ export function bootGame() {
 
   const clock = new THREE.Clock();
   let fpsFrames = 0, fpsTimer = 0;
-  let camHeading = 0, camHeight = 5.6, following = false;
+  let smoothDt = 1 / 60;
+  let camHeading = 0, camHeight = 5.6, camDist = 11.5, following = false;
   const focus = new THREE.Vector3();
   const camGoal = new THREE.Vector3();
-  const camLook = new THREE.Vector3();
-  const camLookGoal = new THREE.Vector3();
   const camBase = new THREE.Vector3();
   const shakeOff = new THREE.Vector3();
   renderer.setAnimationLoop(() => {
@@ -1225,6 +1225,8 @@ export function bootGame() {
         if (cdWrap) cdWrap.classList.remove('hidden');
         if (introTag) introTag.classList.remove('hidden');
         if (cdNum) cdNum.textContent = '';
+        const warnEl = document.getElementById('warn');
+        if (warnEl) warnEl.style.opacity = '0';
         introTimer -= dt;
         if (introTimer <= 0) {
           introIndex++;
@@ -1232,6 +1234,7 @@ export function bootGame() {
             racePhase = 'countdown';
             countdownTimer = 3.2;
             lastCountdownNum = -1;
+            lastIntroIndex = -1;
             if (introTag) introTag.classList.add('hidden');
           } else {
             introTimer = 1.05;
@@ -1241,10 +1244,16 @@ export function bootGame() {
         if (target) {
           if (introTag) introTag.textContent = target.id === 0 ? 'YOU · READY' : `${target.name} · ${VEHICLE_DEFS[target.carIdx % VEHICLE_DEFS.length]!.name.toUpperCase()}`;
           const ty = groundY(target.x, target.z);
-          const orbit = t * 0.9 + target.angle;
+          const orbit = t * 0.75 + target.angle;
           const cx = target.x + Math.cos(orbit) * 9.5;
           const cz = target.z + Math.sin(orbit) * 9.5;
-          camera.position.lerp(camGoal.set(cx, ty + 4.0, cz), Math.min(1, dt * 6));
+          // Clean cut when switching to a new racer (never fly 200 m through fences!)
+          if (introIndex !== lastIntroIndex) {
+            lastIntroIndex = introIndex;
+            camera.position.set(cx, ty + 4.4, cz);
+          } else {
+            camera.position.set(cx, ty + 4.4, cz);
+          }
           camera.lookAt(target.x, ty + 1.0, target.z);
           focus.set(target.x, ty, target.z);
           currentMap!.campus?.updateVisibility(target.x, target.z, 200);
@@ -1283,9 +1292,9 @@ export function bootGame() {
           world.setHeadlights(me.car);
         }
       } else {
-        // Step physics once per rendered frame (clamped dt <= 0.033s) so car motion & camera stay
-        // 100% in lockstep with ZERO 0/1/2-step accumulator stutter on 60/90/120/144 Hz screens.
-        stepSim(Math.min(dt, 0.033));
+        // Low-pass filter frame delta to eliminate micro-jitter from erratic requestAnimationFrame timings
+        smoothDt += (Math.min(dt, 0.033) - smoothDt) * 0.25;
+        stepSim(smoothDt);
         for (const d of drivers) {
           d.car.visible = d.alive && d.steamHide <= 0;
           const gy = groundY(d.x, d.z);
@@ -1293,8 +1302,8 @@ export function bootGame() {
           d.car.rotation.y = -d.angle;
           (d.car.userData['setPose'] as (s: number, sp: number, b: boolean, r: boolean, bo: boolean) => void)(d.steer, d.spin, d.braking, d.reverse, d.boost > 0);
           d.trailMesh.update(d, matchTime);
-          if (d.alive && Math.abs(d.speed) > 3 && Math.random() < dt * (isTouchDevice ? 8 : 16)) vfx.spawnWheelSpray(d.x, d.z, d.angle, d.speed, d.steer, d.boost > 0, gy);
-          if (d.alive && (d.braking || (Math.abs(d.steer) > 0.35 && Math.abs(d.speed) > 6)) && Math.random() < dt * (isTouchDevice ? 10 : 20)) vfx.spawnSkid(d.x, d.z, d.angle, gy);
+          if (d.alive && Math.abs(d.speed) > 3 && Math.random() < smoothDt * (isTouchDevice ? 8 : 16)) vfx.spawnWheelSpray(d.x, d.z, d.angle, d.speed, d.steer, d.boost > 0, gy);
+          if (d.alive && (d.braking || (Math.abs(d.steer) > 0.35 && Math.abs(d.speed) > 6)) && Math.random() < smoothDt * (isTouchDevice ? 10 : 20)) vfx.spawnSkid(d.x, d.z, d.angle, gy);
         }
         for (const p of pickups) { p.mesh.rotation.y = t * 2.2; p.mesh.position.y = groundY(p.x, p.z) + 1.3 + Math.sin(t * 3 + p.x) * 0.25; }
         const me = drivers[0];
@@ -1314,25 +1323,25 @@ export function bootGame() {
           const meY = groundY(me.x, me.z);
           if (!following) {
             camHeading = me.angle;
-            camLook.set(me.x + fx * 5, meY + 1.2, me.z + fz * 5);
-            camBase.set(me.x - fx * 11.5, meY + 5.6, me.z - fz * 11.5);
+            camDist = 11.5;
+            camHeight = 5.6;
             following = true;
           }
-          // Smooth chase camera using a clean unshaken base position
-          const headK = 1 - Math.exp(-6.5 * dt);
+          // Locked car-relative chase camera: NEVER lerps world XYZ behind a moving car,
+          // so the car stays rock-steady with zero elastic rubber-band shake!
+          const headK = 1 - Math.exp(-5.5 * smoothDt);
           camHeading += Math.atan2(Math.sin(me.angle - camHeading), Math.cos(me.angle - camHeading)) * headK;
-          const cx = me.x - Math.cos(camHeading) * 11.5, cz = me.z - Math.sin(camHeading) * 11.5;
+          const targetDist = me.boost > 0 ? 12.6 : 11.5;
+          camDist += (targetDist - camDist) * (1 - Math.exp(-4.0 * smoothDt));
+          const cx = me.x - Math.cos(camHeading) * camDist;
+          const cz = me.z - Math.sin(camHeading) * camDist;
           const blocked = currentMap!.landmarks.some(l => Math.hypot(cx - l.x, cz - l.z) < l.r + 1.5);
-          camHeight += ((blocked ? 10.2 : 5.6) - camHeight) * (1 - Math.exp(-4.0 * dt));
+          camHeight += ((blocked ? 10.2 : 5.6) - camHeight) * (1 - Math.exp(-3.5 * smoothDt));
           const camGY = groundY(cx, cz);
-          camGoal.set(cx, Math.max(meY + camHeight, camGY + 2.4), cz);
-          camBase.lerp(camGoal, 1 - Math.exp(-12.0 * dt));
+          camBase.set(cx, Math.max(meY + camHeight, camGY + 2.4), cz);
           vfx.getShakeOffset(shakeOff);
           camera.position.copy(camBase).add(shakeOff);
-          const lookX = me.x + fx * 5, lookZ = me.z + fz * 5;
-          camLookGoal.set(lookX, groundY(lookX, lookZ) + 1.2, lookZ);
-          camLook.lerp(camLookGoal, 1 - Math.exp(-14.0 * dt));
-          camera.lookAt(camLook);
+          camera.lookAt(me.x + fx * 5.2, meY + 1.2, me.z + fz * 5.2);
           const baseFov = innerWidth < innerHeight ? 72 : 56;
           const targetFov = me.boost > 0 ? baseFov + 9 : baseFov;
           if (Math.abs(camera.fov - targetFov) > 0.05) {
