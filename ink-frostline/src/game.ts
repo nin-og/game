@@ -991,9 +991,12 @@ export function bootGame() {
   $('btn-cars').onclick = () => { audio.unlock(); void lockLandscape(); audio.play('transition'); setScreen('cars'); };
   $('btn-map-next').onclick = () => { audio.unlock(); audio.play('confirm'); setScreen('mode'); };
   $('btn-map-back').onclick = () => { audio.play('transition'); setScreen('menu'); };
+  $('btn-map-back-b').onclick = () => { audio.play('transition'); setScreen('menu'); };
   $('btn-mode-back').onclick = () => { audio.play('transition'); setScreen('maps'); };
+  $('btn-mode-back-b').onclick = () => { audio.play('transition'); setScreen('maps'); };
   $('btn-mode-next').onclick = () => { audio.play('confirm'); setScreen('play_car'); };
   $('btn-pcar-back').onclick = () => { audio.play('transition'); setScreen('mode'); };
+  $('btn-pcar-back-b').onclick = () => { audio.play('transition'); setScreen('mode'); };
   $('btn-launch-race').onclick = () => { void lockLandscape(); void startMatch(false); };
   $('btn-map-glb').onclick = async () => {
     await rebuildWorld(selectedMap);
