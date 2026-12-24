@@ -580,8 +580,15 @@ export function bootGame() {
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
-  // Beach Buggy Racing–style multi-touch controls & auto-landscape lock for mobile/tablet
+  // Beach Buggy Racing–style multi-touch controls & reliable mobile orientation handling
   const isTouchDevice = matchMedia('(any-pointer:coarse)').matches || navigator.maxTouchPoints > 0;
+  let ignoreRotate = false;
+  const syncOrientation = () => {
+    const ov = document.getElementById('rotate-overlay');
+    if (!ov) return;
+    const isPortrait = window.innerHeight > window.innerWidth;
+    ov.classList.toggle('show', isTouchDevice && isPortrait && !ignoreRotate);
+  };
   const lockLandscape = async () => {
     if (!isTouchDevice) return;
     try {
@@ -592,12 +599,24 @@ export function bootGame() {
       }
       const orient = window.screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
       if (orient?.lock) await orient.lock('landscape');
-    } catch { /* iOS Safari / browser denied lock — CSS rotate-overlay handles portrait cleanly */ }
+    } catch { /* iOS Safari / browser denied lock — user can rotate manually or tap Continue Anyway */ }
+    setTimeout(() => { resize(); syncOrientation(); }, 180);
+    setTimeout(() => { resize(); syncOrientation(); }, 450);
   };
   if (isTouchDevice) {
-    // Attempt automatic fullscreen + landscape orientation lock on first user interaction
-    addEventListener('pointerdown', () => { void lockLandscape(); }, { once: true });
+    // Do NOT hijack random menu taps for fullscreen (fixes swallowed clicks & jump glitches).
+    // Only lock when explicitly requested via the button, and always allow skipping.
     document.getElementById('btn-lock-land')?.addEventListener('click', () => { void lockLandscape(); });
+    document.getElementById('btn-skip-land')?.addEventListener('click', () => {
+      ignoreRotate = true;
+      syncOrientation();
+    });
+    addEventListener('orientationchange', () => {
+      setTimeout(() => { resize(); syncOrientation(); }, 160);
+      setTimeout(() => { resize(); syncOrientation(); }, 420);
+    });
+    addEventListener('resize', syncOrientation);
+    syncOrientation();
     // Smooth mobile defaults: capped 1x pixel ratio + light graphics for locked 60 FPS (user can raise in Settings)
     quality = 'low';
     world.setQuality('low');

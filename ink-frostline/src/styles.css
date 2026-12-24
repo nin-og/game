@@ -505,11 +505,15 @@ kbd {
   50% { transform: rotate(90deg) scale(1.08); }
 }
 
-@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
-  .rotate-overlay { display: flex; }
-}
-/* Compact mobile landscape HUD so pedals & power buttons stay clear */
+.rotate-overlay.show { display: flex; }
+
+/* Use dynamic viewport height so mobile URL bar never clips buttons in landscape */
+.wiz-screen { height: 100dvh; max-height: 100dvh; overflow: hidden; }
 @media (pointer: coarse) and (max-height: 520px) {
+  .wiz-screen { padding: 10px 18px 12px; }
+  .wiz-title { font-size: 20px; margin-bottom: 8px; }
+  .wiz-map-thumb { height: 68px; }
+  .wiz-car-card img { height: 62px; }
   .ih-speedo-wrap { transform: scale(.74); transform-origin: bottom right; margin-right: 96px; }
   .ih-hull { transform: scale(.78); transform-origin: bottom left; margin-left: 96px; }
   .ih-diamonds { display: none; } /* replaced by circular Frostbite & Boost touch buttons */
