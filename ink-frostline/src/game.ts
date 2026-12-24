@@ -589,14 +589,27 @@ export function bootGame() {
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
-  // Beach Buggy Racing–style multi-touch controls & reliable mobile orientation handling
+  // Beach Buggy Racing–style multi-touch controls & GUARANTEED horizontal landscape on mobile/tablet
   const isTouchDevice = matchMedia('(any-pointer:coarse)').matches || navigator.maxTouchPoints > 0;
   let ignoreRotate = false;
+  let forceLandscape = false;
+  const getViewSize = () =>
+    forceLandscape
+      ? { w: window.innerHeight, h: window.innerWidth }
+      : { w: window.innerWidth, h: window.innerHeight };
+
   const syncOrientation = () => {
     const ov = document.getElementById('rotate-overlay');
-    if (!ov) return;
     const isPortrait = window.innerHeight > window.innerWidth;
-    ov.classList.toggle('show', isTouchDevice && isPortrait && !ignoreRotate);
+    // Automatically CSS-rotate to horizontal landscape on touch devices if OS stays in portrait
+    const shouldForce = isTouchDevice && isPortrait && !ignoreRotate;
+    if (shouldForce !== forceLandscape) {
+      forceLandscape = shouldForce;
+      document.documentElement.classList.toggle('force-landscape', forceLandscape);
+      resize();
+    }
+    // Never trap the user behind a rotate popup when we're already rendering horizontally
+    if (ov) ov.classList.toggle('show', false);
   };
   const lockLandscape = async () => {
     if (!isTouchDevice) return;
@@ -606,23 +619,23 @@ export function bootGame() {
         if (docEl.requestFullscreen) await docEl.requestFullscreen();
         else if (docEl.webkitRequestFullscreen) await docEl.webkitRequestFullscreen();
       }
+      // Wait briefly for fullscreen transition to settle before calling orientation.lock
+      await new Promise(r => setTimeout(r, 120));
       const orient = window.screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
       if (orient?.lock) await orient.lock('landscape');
-    } catch { /* iOS Safari / browser denied lock — user can rotate manually or tap Continue Anyway */ }
-    setTimeout(() => { resize(); syncOrientation(); }, 180);
-    setTimeout(() => { resize(); syncOrientation(); }, 450);
+    } catch { /* OS/browser refused native lock — CSS force-landscape keeps it horizontal automatically */ }
+    setTimeout(() => { syncOrientation(); resize(); }, 180);
+    setTimeout(() => { syncOrientation(); resize(); }, 450);
   };
   if (isTouchDevice) {
-    // Do NOT hijack random menu taps for fullscreen (fixes swallowed clicks & jump glitches).
-    // Only lock when explicitly requested via the button, and always allow skipping.
     document.getElementById('btn-lock-land')?.addEventListener('click', () => { void lockLandscape(); });
     document.getElementById('btn-skip-land')?.addEventListener('click', () => {
       ignoreRotate = true;
       syncOrientation();
     });
     addEventListener('orientationchange', () => {
-      setTimeout(() => { resize(); syncOrientation(); }, 160);
-      setTimeout(() => { resize(); syncOrientation(); }, 420);
+      setTimeout(() => { syncOrientation(); resize(); }, 160);
+      setTimeout(() => { syncOrientation(); resize(); }, 420);
     });
     addEventListener('resize', syncOrientation);
     syncOrientation();
@@ -1166,10 +1179,10 @@ export function bootGame() {
   });
 
   function resize() {
-    renderer.setSize(innerWidth, innerHeight);
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-    camera.fov = innerWidth < innerHeight ? 72 : 56;
+    const { w, h } = getViewSize();
+    renderer.setSize(w, h);
+    camera.aspect = w / Math.max(1, h);
+    camera.fov = w < h ? 72 : 56;
     camera.updateProjectionMatrix();
     world.resize();
     garage.resize();

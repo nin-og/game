@@ -507,6 +507,22 @@ kbd {
 
 .rotate-overlay.show { display: flex; }
 
+/* Guaranteed horizontal landscape fallback for ANY phone (iOS Safari, auto-rotate OFF, etc.) */
+html.force-landscape, html.force-landscape body {
+  overflow: hidden;
+  width: 100vh !important;
+  height: 100vw !important;
+  position: fixed !important;
+  top: 0 !important;
+  left: 100vw !important;
+  transform-origin: top left !important;
+  transform: rotate(90deg) !important;
+}
+html.force-landscape canvas {
+  width: 100vh !important;
+  height: 100vw !important;
+}
+
 /* Use dynamic viewport height so mobile URL bar never clips buttons in landscape */
 .wiz-screen { height: 100dvh; max-height: 100dvh; overflow: hidden; }
 @media (pointer: coarse) and (max-height: 520px) {
