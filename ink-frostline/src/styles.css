@@ -381,11 +381,139 @@ kbd {
   padding: 0.2rem 0.6rem; pointer-events: none;
 }
 
-/* ---------- TOUCH ---------- */
-.touch-controls { display: none; position: fixed; inset: auto 1rem 1rem; justify-content: space-between; z-index: 24; pointer-events: none; }
-.touch-cluster { display: flex; gap: 0.6rem; pointer-events: auto; }
-.tbtn { width: 3.4rem; height: 3.4rem; background: rgba(27,41,66,0.82); border: 0; color: var(--snow); font-weight: 800; clip-path: var(--slant-sm); }
-@media (pointer: coarse) { .touch-controls { display: flex; } }
+/* ---------- BEACH BUGGY STYLE MOBILE / TABLET TOUCH CONTROLS ---------- */
+.bbr-touch {
+  display: none; position: fixed; inset: 0; z-index: 24;
+  pointer-events: none; user-select: none; -webkit-user-select: none;
+  touch-action: none;
+}
+.bbr-touch.active { display: block; }
+
+/* Invisible split-screen steering zones: left half = steer left, right half = steer right */
+.bbr-steer-zone {
+  position: absolute; top: 0; bottom: 0; width: 50%;
+  pointer-events: auto; touch-action: none;
+  display: flex; align-items: center;
+  transition: background .12s ease;
+}
+.bbr-steer-zone.left { left: 0; justify-content: flex-start; padding-left: 14px; }
+.bbr-steer-zone.right { right: 0; justify-content: flex-end; padding-right: 14px; }
+.bbr-edge-arrow {
+  font-size: 28px; font-weight: 900; color: rgba(95, 227, 255, .28);
+  text-shadow: 0 0 12px rgba(0, 216, 255, .45);
+  transition: opacity .1s, transform .1s, color .1s;
+}
+.bbr-steer-zone.left.pressed { background: linear-gradient(90deg, rgba(0,216,255,.16), transparent 45%); }
+.bbr-steer-zone.right.pressed { background: linear-gradient(-90deg, rgba(0,216,255,.16), transparent 45%); }
+.bbr-steer-zone.pressed .bbr-edge-arrow { color: rgba(255,255,255,.92); transform: scale(1.22); }
+
+/* Circular power-up buttons (Frostbite on left, Boost on right) */
+.bbr-power {
+  position: absolute; top: 34%; transform: translateY(-50%);
+  width: clamp(64px, 11vw, 84px); height: clamp(64px, 11vw, 84px);
+  border-radius: 50%; pointer-events: auto; touch-action: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 3px solid rgba(255,255,255,.7);
+  background: radial-gradient(circle at 32% 28%, rgba(30,48,80,.92), rgba(8,14,28,.92));
+  color: #fff; cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0,0,0,.55), inset 0 0 16px rgba(95,227,255,.25);
+  transition: transform .1s ease, filter .12s ease;
+}
+.bbr-power:active, .bbr-power.pressed { transform: translateY(-50%) scale(.91); filter: brightness(1.25); }
+.bbr-power svg { width: 46%; height: 46%; }
+.bbr-power.frost {
+  left: max(18px, env(safe-area-inset-left, 18px));
+  border-color: #5fe3ff;
+  box-shadow: 0 0 18px rgba(0, 216, 255, .45), inset 0 0 14px rgba(95,227,255,.32);
+  color: #b8f6ff;
+}
+.bbr-power.boost {
+  right: max(18px, env(safe-area-inset-right, 18px));
+  border-color: #ff9d2e;
+  box-shadow: 0 0 18px rgba(255, 130, 32, .5), inset 0 0 14px rgba(255,165,60,.34);
+  color: #ffe09e;
+}
+.bbr-power.empty { opacity: .45; filter: grayscale(.65); }
+.bbr-badge {
+  position: absolute; bottom: -5px; right: -4px;
+  min-width: 26px; height: 22px; padding: 0 6px;
+  border-radius: 99px; font-size: 11px; font-weight: 900; letter-spacing: .5px;
+  display: flex; align-items: center; justify-content: center;
+  background: #0a1224; border: 2px solid #fff; color: #fff;
+}
+
+/* Bottom pedals: Brake (bottom-left) & Gas (bottom-right) */
+.bbr-pedal {
+  position: absolute; bottom: max(14px, env(safe-area-inset-bottom, 14px));
+  pointer-events: auto; touch-action: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px;
+  padding: 10px 8px; border-radius: 12px;
+  border: 2.5px solid rgba(255,255,255,.45);
+  background: linear-gradient(180deg, rgba(36,46,66,.86), rgba(14,20,34,.92));
+  color: #f4f8ff; cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0,0,0,.55), inset 0 2px 0 rgba(255,255,255,.16);
+  transition: transform .08s ease, border-color .1s ease, background .1s ease;
+}
+.bbr-pedal.brake {
+  left: max(20px, env(safe-area-inset-left, 20px));
+  width: clamp(68px, 11vw, 88px); height: clamp(66px, 13vh, 88px);
+  border-color: rgba(255, 92, 108, .75);
+}
+.bbr-pedal.gas {
+  right: max(20px, env(safe-area-inset-right, 20px));
+  width: clamp(72px, 12vw, 96px); height: clamp(84px, 17vh, 116px);
+  border-color: rgba(95, 227, 255, .85);
+}
+.bbr-pedal.brake.pressed, .bbr-pedal.brake:active {
+  transform: scale(.93) translateY(3px);
+  background: linear-gradient(180deg, rgba(220,50,70,.88), rgba(120,20,32,.95));
+  border-color: #ff6b7a;
+}
+.bbr-pedal.gas.pressed, .bbr-pedal.gas:active {
+  transform: scale(.93) translateY(3px);
+  background: linear-gradient(180deg, rgba(0,190,235,.86), rgba(12,72,115,.95));
+  border-color: #7ef0ff;
+}
+.bbr-treads { display: flex; flex-direction: column; gap: 5px; width: 72%; }
+.bbr-treads i {
+  display: block; height: 4px; border-radius: 3px;
+  background: rgba(255,255,255,.32);
+}
+.bbr-pedal b { font-size: 12px; letter-spacing: 2px; font-weight: 900; }
+
+/* Auto-landscape overlay when mobile/tablet is in portrait mode */
+.rotate-overlay {
+  display: none; position: fixed; inset: 0; z-index: 9999;
+  align-items: center; justify-content: center; text-align: center;
+  padding: 24px;
+  background: rgba(5, 8, 22, .96);
+  backdrop-filter: blur(8px);
+}
+.rotate-card {
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  max-width: 340px;
+}
+.rotate-phone {
+  font-size: 56px; color: #5fe3ff;
+  text-shadow: 0 0 22px rgba(0, 216, 255, .6);
+  animation: rotPulse 2s ease-in-out infinite;
+}
+.rotate-card h2 { margin: 0; font-size: 22px; letter-spacing: 2.5px; color: #fff; }
+.rotate-card p { margin: 0; font-size: 13px; color: rgba(210,228,255,.8); }
+@keyframes rotPulse {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(90deg) scale(1.08); }
+}
+
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
+  .rotate-overlay { display: flex; }
+}
+/* Compact mobile landscape HUD so pedals & power buttons stay clear */
+@media (pointer: coarse) and (max-height: 520px) {
+  .ih-speedo-wrap { transform: scale(.74); transform-origin: bottom right; margin-right: 96px; }
+  .ih-hull { transform: scale(.78); transform-origin: bottom left; margin-left: 96px; }
+  .ih-diamonds { display: none; } /* replaced by circular Frostbite & Boost touch buttons */
+}
 
 @media (prefers-reduced-motion: reduce) {
   .mf-bg, .logo-sweep::after, .ih-speedo-wrap.boosting, .ih-hull.low-hull .ih-hp-segs i.on { animation: none !important; }

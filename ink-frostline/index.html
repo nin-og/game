@@ -270,15 +270,42 @@
   </div>
 </div>
 
-<!-- Touch Controls -->
-<div class="touch-controls" id="touch-ui">
-  <div class="touch-cluster">
-    <button class="tbtn" id="t-left">◀</button>
-    <button class="tbtn" id="t-right">▶</button>
-  </div>
-  <div class="touch-cluster">
-    <button class="tbtn" id="t-back">BRK</button>
-    <button class="tbtn" id="t-gas">GAS</button>
+<!-- Beach Buggy Style Mobile/Tablet Touch Controls -->
+<div class="bbr-touch" id="touch-ui" aria-hidden="true">
+  <!-- Full-half split steering zones (left half = LEFT, right half = RIGHT) -->
+  <div class="bbr-steer-zone left" id="t-left"><span class="bbr-edge-arrow">◀</span></div>
+  <div class="bbr-steer-zone right" id="t-right"><span class="bbr-edge-arrow">▶</span></div>
+
+  <!-- Left circular power-up: Frostbite -->
+  <button class="bbr-power frost" id="t-frost" type="button" aria-label="Frostbite">
+    <svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    <span class="bbr-badge" id="t-frost-cnt">×2</span>
+  </button>
+
+  <!-- Right circular power-up: Boost -->
+  <button class="bbr-power boost" id="t-boost" type="button" aria-label="Boost">
+    <svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></svg>
+    <span class="bbr-badge" id="t-boost-lbl">GO</span>
+  </button>
+
+  <!-- Bottom pedals: Brake/Reverse (left) & Speed-up/Gas (right) -->
+  <button class="bbr-pedal brake" id="t-back" type="button" aria-label="Brake / Reverse">
+    <span class="bbr-treads"><i></i><i></i><i></i></span>
+    <b>BRK</b>
+  </button>
+  <button class="bbr-pedal gas" id="t-gas" type="button" aria-label="Accelerate">
+    <span class="bbr-treads"><i></i><i></i><i></i><i></i></span>
+    <b>GAS</b>
+  </button>
+</div>
+
+<!-- Mobile Portrait -> Landscape Prompt -->
+<div class="rotate-overlay" id="rotate-overlay" aria-hidden="true">
+  <div class="rotate-card">
+    <div class="rotate-phone">↻</div>
+    <h2>ROTATE TO LANDSCAPE</h2>
+    <p>FROSTLINE plays best horizontally on mobile &amp; tablet.</p>
+    <button class="gbtn ember-cta" id="btn-lock-land" type="button">SWITCH TO LANDSCAPE</button>
   </div>
 </div>
 

@@ -410,6 +410,7 @@ export function bootGame() {
     const showCyber = next === 'menu' || next === 'maps' || next === 'mode' || next === 'play_car' || next === 'loading';
     document.getElementById('cyber-bg')?.classList.toggle('hidden', !showCyber);
     document.getElementById('race-countdown')?.classList.toggle('hidden', next !== 'play' || racePhase === 'go');
+    document.getElementById('touch-ui')?.classList.toggle('active', isTouchDevice && next === 'play' && racePhase === 'go');
     $('minimap-wrap').style.display = next === 'play' && racePhase === 'go' ? 'block' : 'none';
     if (next === 'menu') { $('scr-menu').classList.remove('hidden'); clearEntities(); hidePreviewCar(); }
     else if (next === 'maps') { $('scr-maps').classList.remove('hidden'); clearEntities(); hidePreviewCar(); renderMapCards(); }
@@ -574,13 +575,59 @@ export function bootGame() {
     }
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-  if (matchMedia('(any-pointer:coarse)').matches || navigator.maxTouchPoints > 0) $('touch-ui').classList.add('show');
-  for (const [id, key] of [['t-left', 'left'], ['t-right', 'right'], ['t-gas', 'gas'], ['t-back', 'back']] as const) {
-    const el = $(id);
-    el.addEventListener('pointerdown', e => { e.preventDefault(); touchIn[key] = true; });
-    el.addEventListener('pointerup', () => touchIn[key] = false);
-    el.addEventListener('pointercancel', () => touchIn[key] = false);
+
+  // Beach Buggy Racing–style multi-touch controls & auto-landscape lock for mobile/tablet
+  const isTouchDevice = matchMedia('(any-pointer:coarse)').matches || navigator.maxTouchPoints > 0;
+  const lockLandscape = async () => {
+    if (!isTouchDevice) return;
+    try {
+      const docEl = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+      if (!document.fullscreenElement) {
+        if (docEl.requestFullscreen) await docEl.requestFullscreen();
+        else if (docEl.webkitRequestFullscreen) await docEl.webkitRequestFullscreen();
+      }
+      const orient = window.screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+      if (orient?.lock) await orient.lock('landscape');
+    } catch { /* iOS Safari / browser denied lock — CSS rotate-overlay handles portrait cleanly */ }
+  };
+  if (isTouchDevice) {
+    // Attempt automatic fullscreen + landscape orientation lock on first user interaction
+    addEventListener('pointerdown', () => { void lockLandscape(); }, { once: true });
+    document.getElementById('btn-lock-land')?.addEventListener('click', () => { void lockLandscape(); });
+    // Cap pixel ratio on mobile/tablet to keep frame rates silky smooth
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
   }
+
+  // Multi-touch pointerId sets so steer + gas + brake + power-ups all work simultaneously
+  const bindHold = (id: string, key: keyof typeof touchIn) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const active = new Set<number>();
+    const sync = () => {
+      touchIn[key] = active.size > 0;
+      el.classList.toggle('pressed', active.size > 0);
+    };
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      audio.unlock();
+      active.add(e.pointerId);
+      el.setPointerCapture?.(e.pointerId);
+      sync();
+    });
+    const end = (e: PointerEvent) => { active.delete(e.pointerId); sync(); };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
+  };
+  bindHold('t-left', 'left');
+  bindHold('t-right', 'right');
+  bindHold('t-gas', 'gas');
+  bindHold('t-back', 'back');
+
+  const tFrost = document.getElementById('t-frost');
+  const tBoost = document.getElementById('t-boost');
+  if (tFrost) tFrost.addEventListener('pointerdown', e => { e.preventDefault(); audio.unlock(); useAbility(drivers[0], true); });
+  if (tBoost) tBoost.addEventListener('pointerdown', e => { e.preventDefault(); audio.unlock(); useAbility(drivers[0], false); });
 
   function stepSim(dt: number) {
     if (!drivers.length || !currentMap) return;
@@ -803,6 +850,13 @@ export function bootGame() {
     $('s-boost').textContent = me.boost > 0 ? `${me.boost.toFixed(1)}s` : me.item ? 'READY' : 'EMPTY';
     $('ab-frost').classList.toggle('spent', me.charges <= 0 || me.cool > 0);
     $('ab-boost').classList.toggle('spent', !me.item && me.boost <= 0);
+    // Sync Beach Buggy mobile circular power-up buttons
+    const tFrostCnt = document.getElementById('t-frost-cnt');
+    const tBoostLbl = document.getElementById('t-boost-lbl');
+    if (tFrostCnt) tFrostCnt.textContent = me.cool > 0 ? `${me.cool.toFixed(1)}s` : `×${me.charges}`;
+    if (tBoostLbl) tBoostLbl.textContent = me.boost > 0 ? `${me.boost.toFixed(1)}s` : me.item ? 'GO' : '—';
+    document.getElementById('t-frost')?.classList.toggle('empty', me.charges <= 0 || me.cool > 0);
+    document.getElementById('t-boost')?.classList.toggle('empty', !me.item && me.boost <= 0);
     $('ab-boost').classList.toggle('ready', !!me.item && me.boost <= 0);
     const totalCp = currentMap.checkpoints.length;
     if (cpWrap) cpWrap.style.display = totalCp ? '' : 'none';
@@ -1142,6 +1196,7 @@ export function bootGame() {
         if (countdownTimer <= -0.45) {
           racePhase = 'go';
           if (cdWrap) cdWrap.classList.add('hidden');
+          document.getElementById('touch-ui')?.classList.toggle('active', isTouchDevice);
           $('minimap-wrap').style.display = 'block';
         }
         const me = drivers[0];
