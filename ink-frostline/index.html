@@ -50,6 +50,32 @@
       <span><kbd>T</kbd> TIME THEME</span>
     </div>
   </div>
+  <button class="review-fab" id="btn-review-open" type="button">★ REVIEW</button>
+</div>
+
+<!-- REVIEW MODAL (zero database — sends directly to your email via FormSubmit) -->
+<div class="screen wiz-screen hidden" id="scr-review">
+  <form class="review-modal" id="review-form">
+    <div class="review-head">
+      <h2>SEND A REVIEW</h2>
+      <button class="ie-back" id="btn-review-close" type="button">✕</button>
+    </div>
+    <p class="review-sub">Tell us what you think — goes straight to the developer's inbox.</p>
+
+    <div class="review-stars" id="review-stars" aria-label="Rating">
+      <button type="button" data-star="1" class="on">★</button>
+      <button type="button" data-star="2" class="on">★</button>
+      <button type="button" data-star="3" class="on">★</button>
+      <button type="button" data-star="4" class="on">★</button>
+      <button type="button" data-star="5" class="on">★</button>
+    </div>
+
+    <input type="text" id="review-name" class="review-input" placeholder="Your name (optional)" maxlength="60" />
+    <textarea id="review-text" class="review-input review-area" placeholder="Write anything — bugs, ideas, favorite car/map..." required maxlength="1000"></textarea>
+
+    <div class="review-status" id="review-status"></div>
+    <button type="submit" class="gbtn ember-cta review-submit" id="btn-review-send">SEND REVIEW</button>
+  </form>
 </div>
 
 <!-- PLAY STEP 1: COMPACT MAP SELECT (small thumbnails, cyberpunk bg) -->

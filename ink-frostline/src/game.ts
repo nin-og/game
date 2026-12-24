@@ -1018,6 +1018,66 @@ export function bootGame() {
   };
   $('btn-menu-settings').onclick = () => { pausedFrom = 'menu'; setScreen('pause'); };
 
+  // Zero-database review modal (replace YOUR_EMAIL_HERE with your real email to receive reviews via FormSubmit)
+  const REVIEW_EMAIL = 'YOUR_EMAIL_HERE';
+  let reviewRating = 5;
+  const reviewScreen = document.getElementById('scr-review');
+  const reviewStatus = document.getElementById('review-status');
+  const reviewSendBtn = document.getElementById('btn-review-send') as HTMLButtonElement | null;
+  const syncStars = () => {
+    document.querySelectorAll<HTMLButtonElement>('#review-stars button').forEach(b => {
+      b.classList.toggle('on', Number(b.dataset.star) <= reviewRating);
+    });
+  };
+  document.querySelectorAll<HTMLButtonElement>('#review-stars button').forEach(b => {
+    b.onclick = () => { audio.play('click'); reviewRating = Number(b.dataset.star); syncStars(); };
+  });
+  document.getElementById('btn-review-open')?.addEventListener('click', () => {
+    audio.unlock(); audio.play('click');
+    if (reviewStatus) { reviewStatus.textContent = ''; reviewStatus.classList.remove('err'); }
+    reviewScreen?.classList.remove('hidden');
+  });
+  document.getElementById('btn-review-close')?.addEventListener('click', () => {
+    audio.play('transition');
+    reviewScreen?.classList.add('hidden');
+  });
+  document.getElementById('review-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = (document.getElementById('review-name') as HTMLInputElement).value.trim() || 'Anonymous';
+    const message = (document.getElementById('review-text') as HTMLTextAreaElement).value.trim();
+    if (!message) return;
+    if (REVIEW_EMAIL === 'YOUR_EMAIL_HERE') {
+      if (reviewStatus) {
+        reviewStatus.classList.add('err');
+        reviewStatus.textContent = 'Set your email in REVIEW_EMAIL (src/game.ts) to enable email delivery.';
+      }
+      return;
+    }
+    if (reviewSendBtn) reviewSendBtn.disabled = true;
+    if (reviewStatus) { reviewStatus.classList.remove('err'); reviewStatus.textContent = 'Sending...'; }
+    try {
+      const resp = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(REVIEW_EMAIL)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          _subject: `FROSTLINE Review (${reviewRating}/5 ★)`,
+          name,
+          rating: `${reviewRating} / 5`,
+          message,
+        }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      audio.play('confirm');
+      if (reviewStatus) reviewStatus.textContent = 'Thanks! Your review was sent.';
+      (document.getElementById('review-text') as HTMLTextAreaElement).value = '';
+      setTimeout(() => reviewScreen?.classList.add('hidden'), 1200);
+    } catch {
+      if (reviewStatus) { reviewStatus.classList.add('err'); reviewStatus.textContent = 'Could not send right now. Please try again.'; }
+    } finally {
+      if (reviewSendBtn) reviewSendBtn.disabled = false;
+    }
+  });
+
   // Subtle mouse parallax on the cyberpunk mountain background
   addEventListener('pointermove', e => {
     const img = document.getElementById('cyber-img');
