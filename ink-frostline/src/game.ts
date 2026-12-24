@@ -6,7 +6,7 @@ import { buildMapAsync, MAP_DEFS, type BuiltMap } from './maps';
 import { InkAudio, type CarId, type Surface } from './audio';
 import { InkVfx } from './vfx';
 import { checkTrailHitWasm, simStepDriverWasm, wasmHeapKB } from './wasm';
-import { computeAiDecision, createAiMemory, type AiMemory } from './ai';
+import { computeAiDecision, createAiMemory, type AiCampusBounds, type AiMemory } from './ai';
 import { createGarage, SHOWROOM_VEHICLES } from './garage';
 import { initGarageUI } from './garage/GarageUI';
 
@@ -169,8 +169,16 @@ export function bootGame() {
   }
 
   const mapCache = new Map<number, BuiltMap>();
-  let aiObstacles: { x: number; z: number; r: number }[] = [];
+  let aiCampusBounds: AiCampusBounds | undefined = undefined;
   let mapLoadToken = 0;
+  function pointInPoly(px: number, pz: number, poly: readonly (readonly [number, number])[]): boolean {
+    let ins = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i]![0], zi = poly[i]![1], xj = poly[j]![0], zj = poly[j]![1];
+      if ((zi > pz) !== (zj > pz) && px < ((xj - xi) * (pz - zi)) / (zj - zi || 1e-6) + xi) ins = !ins;
+    }
+    return ins;
+  }
   async function rebuildWorld(mapId: number) {
     if (currentMap && currentMap.def.id === mapId) return;
     const token = ++mapLoadToken;
@@ -186,12 +194,12 @@ export function bootGame() {
       scene.remove(currentMap.group);
     }
     currentMap = next;
-    aiObstacles = next.campus
-      ? [
-          ...next.landmarks,
-          ...next.campus.blocks.map(b => ({ x: b.x, z: b.z, r: Math.hypot(b.hw, b.hd) * 0.85 })),
-        ]
-      : next.landmarks;
+    aiCampusBounds = next.campus
+      ? {
+          blocked: (x, z, m) => next!.campus!.blocked(x, z, m),
+          inside: (x, z) => pointInPoly(x, z, next!.campus!.boundary),
+        }
+      : undefined;
     camera.far = mapId === 5 ? 2200 : 850;
     camera.updateProjectionMatrix();
     world.setMap(currentMap.def.id, currentMap.smoke);
@@ -598,7 +606,7 @@ export function bootGame() {
       } else {
         const dec = computeAiDecision(
           d, d.ai!, dt, matchTime, drivers, pickups, traps,
-          aiObstacles.length ? aiObstacles : map.landmarks, map.icePatches, r,
+          map.landmarks, map.icePatches, r, aiCampusBounds,
         );
         turn = dec.turn;
         gas = dec.gas;

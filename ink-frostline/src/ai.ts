@@ -74,6 +74,11 @@ function distToSegSq(px: number, pz: number, ax: number, az: number, bx: number,
   return cx * cx + cz * cz;
 }
 
+export interface AiCampusBounds {
+  blocked: (x: number, z: number, margin: number) => boolean;
+  inside: (x: number, z: number) => boolean;
+}
+
 /**
  * Evaluate how dangerous a single point (px, pz) is relative to all enemy trails,
  * traps, landmarks, and the arena boundary.
@@ -88,31 +93,42 @@ function pointDanger(
   landmarks: AiCircle[],
   traps: AiTrapView[],
   arenaR: number,
+  campus?: AiCampusBounds,
 ): { cost: number; fatal: boolean } {
   let cost = 0;
   let fatal = false;
 
-  // 1. Arena boundary wall
-  const rDist = Math.hypot(px, pz);
-  const wallGap = arenaR - 2.6 - rDist;
-  if (wallGap <= 0.6) {
-    cost += 550;
-    fatal = true;
-  } else if (wallGap < 12) {
-    const k = 1 - wallGap / 12;
-    cost += k * k * 95;
+  // 1. Arena boundary wall (exact polygon on campus, strong smooth buffer on circular maps)
+  if (campus) {
+    if (!campus.inside(px, pz)) {
+      cost += 950;
+      fatal = true;
+    } else if (campus.blocked(px, pz, 2.8)) {
+      cost += 850;
+      fatal = true;
+    }
+  } else {
+    const rDist = Math.hypot(px, pz);
+    const wallGap = arenaR - 3.2 - rDist;
+    if (wallGap <= 0.8) {
+      cost += 950;
+      fatal = true;
+    } else if (wallGap < 22) {
+      const k = 1 - wallGap / 22;
+      cost += k * k * 420;
+    }
   }
 
   // 2. Solid landmarks (houses, trees, grand tree, stalls, wells, rocks, arch pillars)
   for (let i = 0; i < landmarks.length; i++) {
     const l = landmarks[i]!;
-    const gap = Math.hypot(px - l.x, pz - l.z) - (l.r + 2.0);
-    if (gap <= 0.2) {
-      cost += 480;
+    const gap = Math.hypot(px - l.x, pz - l.z) - (l.r + 2.2);
+    if (gap <= 0.3) {
+      cost += 680;
       fatal = true;
-    } else if (gap < 7.5) {
-      const k = 1 - gap / 7.5;
-      cost += k * k * 85;
+    } else if (gap < 8.5) {
+      const k = 1 - gap / 8.5;
+      cost += k * k * 140;
     }
   }
 
@@ -168,6 +184,7 @@ export function computeAiDecision(
   landmarks: AiCircle[],
   icePatches: AiCircle[],
   arenaR: number,
+  campus?: AiCampusBounds,
 ): AiDecision {
   if (!me.alive || me.frozen > 0) {
     return { turn: 0, gas: 0, useFrost: false, useBoost: false };
@@ -182,24 +199,27 @@ export function computeAiDecision(
   } else {
     mem.stuckTimer = Math.max(0, mem.stuckTimer - dt * 2.5);
   }
-  if (mem.stuckTimer > 0.55) {
-    mem.escapeTimer = 0.72;
+  if (mem.stuckTimer > 0.45) {
+    mem.escapeTimer = 0.62;
     mem.stuckTimer = 0;
-    // Choose escape turn away from arena center or nearest wall
-    const toCenter = wrapAngle(Math.atan2(-me.z, -me.x) - me.angle);
-    mem.escapeDir = toCenter >= 0 ? -1 : 1;
+    // Pick the clearer side (left vs right) when backing out
+    const lx = me.x + Math.cos(me.angle - 1.3) * 8, lz = me.z + Math.sin(me.angle - 1.3) * 8;
+    const rx = me.x + Math.cos(me.angle + 1.3) * 8, rz = me.z + Math.sin(me.angle + 1.3) * 8;
+    const lBad = pointDanger(lx, lz, me.id, me.shield > 0, drivers, landmarks, traps, arenaR, campus).cost;
+    const rBad = pointDanger(rx, rz, me.id, me.shield > 0, drivers, landmarks, traps, arenaR, campus).cost;
+    mem.escapeDir = lBad < rBad ? 1 : -1;
   }
   if (mem.escapeTimer > 0) {
     mem.escapeTimer -= dt;
-    return { turn: mem.escapeDir, gas: -1.0, useFrost: false, useBoost: false };
+    return { turn: mem.escapeDir, gas: -0.95, useFrost: false, useBoost: false };
   }
 
-  // High-precision ~24 Hz decision rate for sharp, tough AI driving
+  // High-precision ~30 Hz decision rate for razor-sharp wall/trail avoidance
   mem.decisionTimer -= dt;
   if (mem.decisionTimer > 0) {
     return { turn: clamp(mem.lastTurn, -1, 1), gas: mem.lastGas, useFrost: false, useBoost: false };
   }
-  mem.decisionTimer = 0.042;
+  mem.decisionTimer = 0.032;
 
   // --- Select best rival target across ALL alive cars (fair multi-target skirmishes, NOT player-only) ---
   let bestTarget: AiDriverView | null = null;
@@ -283,6 +303,16 @@ export function computeAiDecision(
     goalKind = 'roam';
   }
 
+  // Hard wall-recovery override on circular arenas so bots never hug or drive into walls
+  if (!campus) {
+    const meR = Math.hypot(me.x, me.z);
+    if (meR > arenaR - 18) {
+      goalX = -me.x * 0.25;
+      goalZ = -me.z * 0.25;
+      goalKind = 'roam';
+    }
+  }
+
   const goalAng = Math.atan2(goalZ - me.z, goalX - me.x);
   const onIce = icePatches.some(ip => Math.hypot(me.x - ip.x, me.z - ip.z) < ip.r);
   const spd = Math.max(8, Math.abs(me.speed));
@@ -290,12 +320,13 @@ export function computeAiDecision(
   // --- Multi-ray lookahead scoring across 13 candidate steering offsets ---
   const offsets = [-1.45, -1.1, -0.82, -0.56, -0.34, -0.16, 0, 0.16, 0.34, 0.56, 0.82, 1.1, 1.45];
   const stepDists = onIce
-    ? [3.6, 7.2, 11.4, 16.0, 21.5]
-    : [3.2, 6.4, 10.2, 14.2, 19.0];
+    ? [4.2, 8.8, 14.0, 19.8, 26.0]
+    : [3.6, 7.6, 12.2, 17.5, 23.0];
 
   let bestOff = 0;
   let bestScore = -Infinity;
   let bestRayDanger = 0;
+  let bestFirstFatal = 99;
   let straightClear = true;
 
   for (let i = 0; i < offsets.length; i++) {
@@ -306,13 +337,13 @@ export function computeAiDecision(
     let rayDanger = 0;
     let firstFatalIdx = 99;
     for (let s = 0; s < stepDists.length; s++) {
-      const dist = stepDists[s]! * (0.78 + spd * 0.018);
+      const dist = stepDists[s]! * (0.82 + spd * 0.02);
       // Curve projection slightly along turn offset so rays mirror actual car arcs
       const arcAng = me.angle + off * (0.45 + 0.55 * (s / (stepDists.length - 1)));
       const px = me.x + Math.cos(arcAng) * dist;
       const pz = me.z + Math.sin(arcAng) * dist;
-      const res = pointDanger(px, pz, me.id, me.shield > 0, drivers, landmarks, traps, arenaR);
-      const decay = 1.0 - s * 0.14;
+      const res = pointDanger(px, pz, me.id, me.shield > 0, drivers, landmarks, traps, arenaR, campus);
+      const decay = 1.0 - s * 0.13;
       rayDanger += res.cost * decay;
       if (res.fatal && s < firstFatalIdx) firstFatalIdx = s;
     }
@@ -321,40 +352,43 @@ export function computeAiDecision(
 
     // Bonus for pointing toward our tactical goal
     const goalDiff = Math.abs(wrapAngle(goalAng - ang));
-    const goalBonus = (1 - goalDiff / Math.PI) * 32 * mem.aggression;
+    const goalBonus = (1 - goalDiff / Math.PI) * 34 * mem.aggression;
 
     // Mild turn-smoothness bias so bots don't jitter left-right
-    const smoothBias = -Math.abs(off - mem.lastTurn * 0.65) * 6.5;
+    const smoothBias = -Math.abs(off - mem.lastTurn * 0.6) * 5.0;
 
     // Extra survival bonus for having maximum unobstructed distance forward
-    const clearanceBonus = firstFatalIdx === 99 ? 42 : firstFatalIdx * 9.5;
+    const clearanceBonus = firstFatalIdx === 99 ? 54 : firstFatalIdx * 12;
 
-    // Subtle open-space bias toward center when near outer rim
-    const rDist = Math.hypot(me.x + cosA * 10, me.z + sinA * 10);
-    const rimPenalty = rDist > arenaR - 14 ? (rDist - (arenaR - 14)) * 3.5 : 0;
+    // Strong open-space bias away from outer rim on circular maps
+    const rDist = Math.hypot(me.x + cosA * 12, me.z + sinA * 12);
+    const rimPenalty = !campus && rDist > arenaR - 20 ? (rDist - (arenaR - 20)) * 9.5 : 0;
 
     const score = clearanceBonus + goalBonus + smoothBias - rayDanger - rimPenalty;
     if (score > bestScore) {
       bestScore = score;
       bestOff = off;
       bestRayDanger = rayDanger;
+      bestFirstFatal = firstFatalIdx;
     }
   }
 
   // Smooth steering output for crisp, fast racing lines
-  const rawTurn = clamp(bestOff * 1.6, -1, 1);
-  const smooth = 1 - Math.exp(-dt * (bestRayDanger > 100 ? 18 : 11));
+  const rawTurn = clamp(bestOff * 1.65, -1, 1);
+  const smooth = 1 - Math.exp(-dt * (bestRayDanger > 100 || bestFirstFatal <= 2 ? 22 : 12));
   mem.lastTurn += (rawTurn - mem.lastTurn) * smooth;
 
-  // Aggressive pro throttle: stay fast through corners, only brake when truly about to hit a trail/wall
+  // Smart pro throttle: blisteringly fast on clear lines, real braking only when obstacle/wall is close
   let gas = 1.0;
   const turnMag = Math.abs(rawTurn);
-  if (bestRayDanger > 520 && turnMag > 0.65) {
-    gas = -0.15;
-  } else if (bestRayDanger > 220 && turnMag > 0.72) {
-    gas = 0.55;
-  } else if (turnMag > 0.58 || onIce) {
-    gas = 0.80;
+  if (bestFirstFatal === 0) {
+    gas = -0.35;
+  } else if (bestFirstFatal <= 1 || (bestRayDanger > 420 && turnMag > 0.55)) {
+    gas = 0.22;
+  } else if (bestFirstFatal <= 2 || bestRayDanger > 180) {
+    gas = 0.58;
+  } else if (turnMag > 0.62 || onIce) {
+    gas = 0.78;
   } else {
     gas = 1.0;
   }
