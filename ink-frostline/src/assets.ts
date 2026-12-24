@@ -55,14 +55,14 @@ export interface VehicleDef {
 }
 
 export const VEHICLE_DEFS: VehicleDef[] = [
-  { id: 0, name: 'Raven GT', role: 'JDM Coupe • Elite', speed: 15.9, lock: 0.71 },
-  { id: 1, name: 'Ironclad', role: 'Muscle Coupe • Heavy', speed: 15.6, lock: 0.67 },
-  { id: 2, name: 'Polar X', role: 'Off-Road SUV • Armored', speed: 14.3, lock: 0.65 },
-  { id: 3, name: 'Volt V12', role: 'Electric Hypercar • Apex', speed: 16.4, lock: 0.72 },
-  { id: 4, name: 'Blizzard RS', role: 'WRC Rally • Agile', speed: 15.1, lock: 0.74 },
-  { id: 5, name: 'Frostbite', role: 'Rally Buggy • Off-Road', speed: 14.8, lock: 0.76 },
-  { id: 6, name: 'Ghostline', role: 'Stealth Hypercar • Concept', speed: 16.8, lock: 0.74 },
-  { id: 7, name: 'Icebreaker', role: 'Track Hypercar • #63', speed: 16.7, lock: 0.75 },
+  { id: 0, name: 'Raven GT', role: 'JDM Coupe • Balanced', speed: 16.2, lock: 0.72 },
+  { id: 1, name: 'Ironclad', role: 'Muscle Coupe • Heavy', speed: 15.4, lock: 0.63 },
+  { id: 2, name: 'Polar X', role: 'Off-Road SUV • Armored', speed: 13.8, lock: 0.60 },
+  { id: 3, name: 'Volt V12', role: 'Electric Hypercar • Rapid', speed: 17.6, lock: 0.75 },
+  { id: 4, name: 'Blizzard RS', role: 'WRC Rally • Agile', speed: 14.9, lock: 0.80 },
+  { id: 5, name: 'Frostbite', role: 'Rally Buggy • Drift King', speed: 14.5, lock: 0.84 },
+  { id: 6, name: 'Ghostline', role: 'Stealth Hypercar • Top Speed', speed: 18.6, lock: 0.77 },
+  { id: 7, name: 'Icebreaker', role: 'Track Hypercar • Grip Ace', speed: 18.1, lock: 0.82 },
 ];
 
 /** Side outline (x forward, y up) extruded across the width with rounded edges. */
@@ -449,7 +449,7 @@ export function buildVehicle(index = 0, color = '#1f6fd1'): THREE.Group {
   if (kind === 3) {
     // ===== 4. VOLT V12 — Futuristic Electric Hypercar =====
     const paint = new THREE.MeshPhysicalMaterial({
-      color: '#4c1fb0',
+      color: color || '#4c1fb0',
       metalness: 0.72,
       roughness: 0.18,
       clearcoat: 1.0,
@@ -594,8 +594,8 @@ export function buildVehicle(index = 0, color = '#1f6fd1'): THREE.Group {
 
   if (kind === 4) {
     // ===== 5. BLIZZARD RS — WRC Winter Rally Hatchback =====
-    const pearl = new THREE.MeshPhysicalMaterial({ color: '#dbe3ee', metalness: 0.26, roughness: 0.18, clearcoat: 1.0, clearcoatRoughness: 0.05 });
-    const accent = carPaint(color);
+    const pearl = carPaint(color || '#dbe3ee');
+    const accent = new THREE.MeshPhysicalMaterial({ color: '#dbe3ee', metalness: 0.3, roughness: 0.2, clearcoat: 1.0 });
     const meshMat = new THREE.MeshStandardMaterial({ map: getRallyMeshTex(), roughness: 0.62, metalness: 0.45 });
     const bronze = new THREE.MeshStandardMaterial({ color: '#785c3e', metalness: 0.86, roughness: 0.26 });
     const cageMat = new THREE.MeshStandardMaterial({ color: '#1b6ee8', metalness: 0.6, roughness: 0.35 });

@@ -21,6 +21,15 @@ interface RustCoreExports {
   gen_awning: (size: number) => void;
   gen_candy: (size: number) => void;
   gen_brush: (w: number, h: number) => void;
+  gen_speckled: (size: number, r: number, g: number, b: number, blotch: number, grain: number, freq: number, seed: number) => void;
+  gen_concrete: (size: number) => void;
+  gen_paver: (size: number) => void;
+  gen_wall: (size: number, r: number, g: number, b: number, seed: number) => void;
+  gen_snowy_green: (size: number) => void;
+  gen_granite: (size: number) => void;
+  gen_campus_asphalt: (size: number) => void;
+  gen_campus_noise: (size: number) => void;
+  gen_campus_ao_rough: (size: number) => void;
   sim_out_ptr: () => number;
   trail_buf_ptr: () => number;
   cricket_poly_ptr: () => number;
@@ -50,25 +59,24 @@ export async function initWasm(): Promise<void> {
   wasmHeapKB = Math.round(core.memory.buffer.byteLength / 1024);
 }
 
-/** Upload an RGBA buffer straight from Rust/WASM linear memory into a CanvasTexture. */
+/** Upload an RGBA buffer straight from Rust/WASM linear memory into a DataTexture (zero canvas allocation). */
 export function texFromWasm(
   ptr: number,
   w: number,
   h: number,
   rep: [number, number] = [1, 1],
   srgb = true,
-): THREE.CanvasTexture {
-  const bytes = new Uint8ClampedArray(core!.memory.buffer, ptr, w * h * 4);
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d')!;
-  g.putImageData(new ImageData(bytes.slice(), w, h), 0, 0);
-  const t = new THREE.CanvasTexture(c);
+): THREE.DataTexture {
+  const data = new Uint8Array(core!.memory.buffer, ptr, w * h * 4).slice();
+  const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rep[0], rep[1]);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
   t.anisotropy = 8;
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.needsUpdate = true;
   return t;
 }
 

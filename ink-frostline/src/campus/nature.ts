@@ -57,7 +57,7 @@ export function plant(parent: THREE.Object3D, kind: TreeKind, spots: Placement[]
       d.position.set(p.x, 0, p.z); d.scale.setScalar(p.s); d.rotation.set(0, p.ry, 0); d.updateMatrix();
       im.setMatrixAt(i, d.matrix);
     });
-    im.castShadow = true; im.receiveShadow = true;
+    im.castShadow = false; im.receiveShadow = true;
     im.computeBoundingSphere();
     parent.add(im);
   }

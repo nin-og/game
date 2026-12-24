@@ -57,9 +57,13 @@ export function initGarageUI(
 
   function renderHeader() {
     $('pg-credits').textContent = credits.toLocaleString();
-    document.querySelectorAll<HTMLButtonElement>('#pg-tabs button').forEach(b => {
-      b.classList.toggle('active', b.dataset.tab === activeTab);
-    });
+    // Garage shows cars only (no upgrades or extra tabs)
+    const tabsEl = document.getElementById('pg-tabs');
+    if (tabsEl) tabsEl.classList.add('hidden');
+    const drawer = document.getElementById('pg-drawer');
+    if (drawer) drawer.classList.add('hidden');
+    const qe = document.querySelector('.pg-qe');
+    if (qe) qe.classList.add('hidden');
   }
 
   function renderLeftInfo() {

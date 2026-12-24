@@ -479,3 +479,191 @@ pub extern "C" fn gen_brush(w: usize, h: usize) {
         }
     }
 }
+
+// ---- IIIT Una Campus procedural textures (moved from JS fbm loops to Rust/WASM) ----
+
+#[no_mangle]
+pub extern "C" fn gen_speckled(size: usize, r: f32, g: f32, b: f32, blotch: f32, grain: f32, freq: i32, seed: u32) {
+    let inv = 1.0 / size as f32;
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA);
+        for y in 0..size {
+            let v = y as f32 * inv;
+            let row = y * size;
+            for x in 0..size {
+                let u = x as f32 * inv;
+                let k = (fbm(u, v, freq, 5, seed) - 0.5) * blotch + (hash_f(x as i32, y as i32, seed.wrapping_add(17)) - 0.5) * grain;
+                write_rgba(out, row + x, r + k, g + k, b + k * 0.85, 255.0);
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gen_concrete(size: usize) {
+    let inv = 1.0 / size as f32;
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA);
+        for y in 0..size {
+            let v = y as f32 * inv;
+            let row = y * size;
+            let seam_y = y % 256 < 2;
+            for x in 0..size {
+                let u = x as f32 * inv;
+                let seam = if seam_y || x % 256 < 2 { 42.0 } else { 0.0 };
+                let k = (fbm(u, v, 5, 5, 31) - 0.5) * 34.0 + (hash_f(x as i32, y as i32, 33) - 0.5) * 16.0 - seam;
+                write_rgba(out, row + x, 178.0 + k, 174.0 + k, 165.0 + k, 255.0);
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gen_paver(size: usize) {
+    let inv = 1.0 / size as f32;
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA);
+        for y in 0..size {
+            let v = y as f32 * inv;
+            let row_idx = (v * 10.0).floor() as i32;
+            let v_frac = (v * 10.0).fract();
+            let row = y * size;
+            for x in 0..size {
+                let u = x as f32 * inv;
+                let bx = u * 10.0 + if row_idx % 2 != 0 { 0.5 } else { 0.0 };
+                let gap = v_frac < 0.1 || bx.fract() < 0.08;
+                let k = if gap {
+                    -30.0
+                } else {
+                    (hash_f((bx.floor() as i32).rem_euclid(10), row_idx, 55) - 0.5) * 34.0
+                        + (hash_f(x as i32, y as i32, 57) - 0.5) * 14.0
+                };
+                write_rgba(out, row + x, 176.0 + k, 140.0 + k, 122.0 + k, 255.0);
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gen_wall(size: usize, r: f32, g: f32, b: f32, seed: u32) {
+    let inv = 1.0 / size as f32;
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA);
+        for y in 0..size {
+            let v = y as f32 * inv;
+            let row_idx = (v * 14.0).floor() as i32;
+            let v_frac = (v * 14.0).fract();
+            let row = y * size;
+            for x in 0..size {
+                let u = x as f32 * inv;
+                let bx = u * 7.0 + if row_idx % 2 != 0 { 0.5 } else { 0.0 };
+                let gap = if v_frac < 0.1 || bx.fract() < 0.05 { 34.0 } else { 0.0 };
+                let k = (hash_f((bx.floor() as i32).rem_euclid(7), row_idx, seed) - 0.5) * 30.0
+                    + (fbm(u, v, 4, 5, seed.wrapping_add(3)) - 0.5) * 30.0
+                    + (hash_f(x as i32, y as i32, seed.wrapping_add(7)) - 0.5) * 12.0
+                    - gap;
+                write_rgba(out, row + x, r + k, g + k, b + k * 0.85, 255.0);
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gen_snowy_green(size: usize) {
+    let inv = 1.0 / size as f32;
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA);
+        for y in 0..size {
+            let v = y as f32 * inv;
+            let row = y * size;
+            for x in 0..size {
+                let u = x as f32 * inv;
+                let seam = if (u * 12.0).fract() < 0.08 { -28.0 } else { 0.0 };
+                let k = (hash_f(x as i32, y as i32, 41) - 0.5) * 16.0 + seam;
+                let f = ((fbm(u, v, 4, 5, 40) - 0.47) * 5.0).clamp(0.0, 1.0);
+                write_rgba(
+                    out,
+                    row + x,
+                    78.0 + k + (226.0 - 78.0) * f,
+                    128.0 + k + (233.0 - 128.0) * f,
+                    110.0 + k + (242.0 - 110.0) * f,
+                    255.0,
+                );
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gen_granite(size: usize) {
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA);
+        for y in 0..size {
+            let row = y * size;
+            for x in 0..size {
+                let k = (hash_f((x >> 1) as i32, (y >> 1) as i32, 83) - 0.5) * 80.0;
+                write_rgba(out, row + x, 172.0 + k, 132.0 + k, 120.0 + k, 255.0);
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gen_campus_asphalt(size: usize) {
+    let inv = 1.0 / size as f32;
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA);
+        for y in 0..size {
+            let v = y as f32 * inv;
+            let row = y * size;
+            for x in 0..size {
+                let u = x as f32 * inv;
+                let a = 56.0 + fbm(u, v, 6, 5, 21) * 22.0 + (hash_f(x as i32, y as i32, 23) - 0.5) * 26.0;
+                write_rgba(out, row + x, a, a + 3.0, a + 8.0, 255.0);
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gen_campus_noise(size: usize) {
+    let inv = 1.0 / size as f32;
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA);
+        for y in 0..size {
+            let v = y as f32 * inv;
+            let row = y * size;
+            for x in 0..size {
+                let u = x as f32 * inv;
+                write_rgba(
+                    out,
+                    row + x,
+                    fbm(u, v, 6, 5, 33) * 255.0,
+                    fbm(u, v, 8, 4, 61) * 255.0,
+                    fbm(u, v, 5, 4, 97) * 255.0,
+                    255.0,
+                );
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gen_campus_ao_rough(size: usize) {
+    let inv = 1.0 / size as f32;
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA);
+        for y in 0..size {
+            let v = y as f32 * inv;
+            let row = y * size;
+            for x in 0..size {
+                let u = x as f32 * inv;
+                let macro_n = fbm(u, v, 5, 4, 141);
+                let micro_n = fbm(u, v, 16, 3, 211);
+                let ao = (0.76 + macro_n * 0.16 + micro_n * 0.10).clamp(0.55, 1.0) * 255.0;
+                let rough = (0.68 + macro_n * 0.24 - micro_n * 0.12).clamp(0.35, 0.98) * 255.0;
+                write_rgba(out, row + x, ao, rough, micro_n * 255.0, 255.0);
+            }
+        }
+    }
+}

@@ -7,7 +7,7 @@ import { BOWL, CRICKET_DEPTH, CRICKET_POLY, gridLines, heightAt } from './terrai
 import { floodlight, post } from './sports';
 
 const LANE = 9.5; // width of the sand track
-const BLADES_FAR = 75; // metres beyond which the blades are dropped and the turf alone shows
+const BLADES_FAR = 58; // metres beyond which the blades are dropped and the turf alone shows
 
 const seeded = (s: number) => () => (s = (s * 16807) % 2147483647) / 2147483647;
 
@@ -111,7 +111,7 @@ function clumpGeometry() {
 
 /** Sows clumps over an area; each tile of them switches off when the camera is far away. */
 function sow(parent: THREE.Object3D, area: { x0: number; x1: number; z0: number; z1: number }, shade: (x: number, z: number) => string | null, height: number | ((x: number, z: number) => number)) {
-  const TILE = 20, STEP = 0.6;
+  const TILE = 20, STEP = 1.1;
   const geo = clumpGeometry(), r = seeded(77);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.4 });
   const dummy = new THREE.Object3D(), colour = new THREE.Color();

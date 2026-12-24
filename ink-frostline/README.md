@@ -1,21 +1,54 @@
-# Ink Frostline
+# FROSTLINE
 
-A 3D winter combat-racing game with **Three.js** rendering (textured, lit scenery and brush-stroke trails) and a **Rust/WASM** module (`frostline_sim.wasm`).
+A 3D winter combat-racing game built with **Vite + TypeScript + Three.js + Rust/WASM** and a **0 MB procedural Web Audio engine**.
 
 ## Features
-- **4 Vehicles, painted in their trail colour** (spinning & steering wheels, emissive headlights & brake lights, **GLB export**): Hatchback, Pickup, Muscle, Open-Wheel Buggy.
-- **5 Distinct Maps** (every map can be downloaded as a GLB from the Map Select screen):
-  1. Frost Village (4 cabin types, warm windows, pines, lanterns, ice patches)
-  2. Frozen Lake Arena (center snowflake, numbered gates 01–07, low grip)
-  3. Mountain Pass (winding loop, tunnel arch, wooden bridge, cliffs)
-  4. Night Harbour (timber piers, red lanterns, moored boats, dark water)
-  5. **Hot Spring Festival** (radius 200 / 400 m across, built for up to 8 drivers): vermilion shrine on a lantern-lit plaza, pagoda, two-storey bathhouse, red bridge over a koi pond, festival stalls, 8 numbered torii checkpoints on the outer ring, and 4 steaming hot-spring pools. Steam melts trails that cross a pool and hides any car inside for a moment (`Download Map GLB` on the Map Select screen exports the whole scene).
-- **Ink-Wash VFX & Audio**: Procedural Web Audio (reactive engine, impacts, boost, frost, win/loss fanfare), pooled ink-splash bursts, rear-wheel snow spray, tire skid marks, expanding shockwave rings, camera micro-shake.
-- **Full Ink-Brush UI**: Main menu, Map Select, live 3D Garage with GLB download, Duel / Practice / Classic / Festival (7 AI) modes, HUD with minimap, gate counter & trail-proximity warning, live FPS readout, sound toggle, Low / Med / High quality settings, keyboard & touch controls.
+- **8 Distinct Vehicles** with unique stats & customizable body/trail colors: Raven GT, Ironclad, Polar X, Volt V12, Blizzard RS, Frostbite, Ghostline, and Icebreaker.
+- **6 Maps**:
+  1. Frost Village
+  2. Frozen Lake Arena
+  3. Mountain Pass
+  4. Night Harbour
+  5. Hot Spring Festival
+  6. **IIIT Una Campus** (lazy-loaded 1.2 km campus with snow-dusted grassy flower meadow near Director's Residence, fog-masked chunk streaming, and Rust/WASM procedural textures)
+- **Day / Sunset / Night / Sunrise Themes** (`T` shortcut or Settings / Play wizard) across all maps.
+- **Procedural Rendering**: fBM noise, normal/roughness/AO maps, soft directional shadows, subsurface scattering, Fresnel rim lighting, volumetric ground mist, half-res emissive bloom, and ACES Filmic tone mapping.
+- **0 MB Procedural Web Audio**: Real-time synthesized engine per car (5-speed gearbox, turbo spool, decel burble), dynamic surface sounds, impacts, and UI cues — zero `.wav` downloads.
+- **Rust/WASM Core (`public/frostline_core.wasm`)**: Driver kinematics, trail collisions, cricket-bowl height sampling, and 24 procedural texture/normal/roughness/AO generators (`~4.3×` faster than JS `fbm`).
+- **Hard Multi-Target AI**: ~24 Hz multi-ray lookahead driving with campus building avoidance, dynamic all-vs-all rival targeting, fair spaced spawns, and no self-elimination.
 
-## Run
+## Folder Structure
+```text
+ink-frostline/
+├─ public/               # Static assets (bg-cyberpunk.jpg, frostline_core.wasm, car/map thumbs)
+├─ rust-core/            # Zero-dependency Rust/WASM source (textures.rs, sim.rs)
+└─ src/
+   ├─ main.ts            # Entry point (WASM init + game boot)
+   ├─ game.ts            # Menu/wizard flow, loading screen, intro cams, countdown & loop
+   ├─ world.ts           # Sky shader, day/night themes, fog, shadows, bloom, snowfall
+   ├─ audio.ts           # 0 MB procedural Web Audio engine
+   ├─ ai.ts              # Tactical multi-target AI controller
+   ├─ assets.ts          # 8 procedural 3D vehicles, pickups & props
+   ├─ maps.ts            # Maps 0–4 + lazy loader for campus (map 5)
+   ├─ materials.ts       # Shared PBR materials, car paint & snow rim/SSS hook
+   ├─ vfx.ts             # Particle bursts, wheel spray, skid marks & shake
+   ├─ wasm.ts            # Rust/WASM bridge with DataTexture uploads
+   ├─ garage.ts          # Isolated 3D showroom facade (controllable turntable)
+   ├─ garage/            # Showroom architecture, lighting, camera & UI
+   └─ campus/            # Lazy-loaded IIIT Una campus (garden, ground, grounds, index, nature...)
+```
+
+## Development
 ```bash
+# Run dev server
 npm install
 npm run dev
+
+# Rebuild production bundle
+npm run build
+
+# Rebuild Rust/WASM core (optional, requires rustup wasm32-unknown-unknown target)
+cd rust-core
+cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/frostline_core.wasm ../public/frostline_core.wasm
 ```
-Or serve directly from the parent Vite server at `/ink-frostline/`.

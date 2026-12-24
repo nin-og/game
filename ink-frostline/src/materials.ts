@@ -25,6 +25,36 @@ const std = (p: THREE.MeshStandardMaterialParameters, tile = 0) => {
   return m;
 };
 
+/** Adds lightweight Fresnel rim lighting + backlit subsurface scattering to snow/foliage materials. */
+const addSnowRimSSS = (mat: THREE.MeshStandardMaterial, rimTint: string, sssStrength = 0.16) => {
+  const sun = new THREE.Vector3(-0.55, 0.42, -0.45).normalize();
+  const rimCol = new THREE.Color(rimTint);
+  mat.onBeforeCompile = s => {
+    s.uniforms.uRimColor = { value: rimCol };
+    s.uniforms.uRimSun = { value: sun };
+    s.uniforms.uSSS = { value: sssStrength };
+    s.vertexShader =
+      'varying vec3 vRimWorldPos;\nvarying vec3 vRimWorldNor;\n' +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvRimWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRimWorldNor = normalize(mat3(modelMatrix) * objectNormal);',
+      );
+    s.fragmentShader =
+      'uniform vec3 uRimColor;\nuniform vec3 uRimSun;\nuniform float uSSS;\nvarying vec3 vRimWorldPos;\nvarying vec3 vRimWorldNor;\n' +
+      s.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `
+        vec3 rV = normalize(cameraPosition - vRimWorldPos);
+        vec3 rN = normalize(vRimWorldNor);
+        float rFres = pow(1.0 - clamp(abs(dot(rN, rV)), 0.0, 1.0), 3.0);
+        float rBack = pow(clamp(dot(rV, -uRimSun), 0.0, 1.0), 3.0);
+        gl_FragColor.rgb += uRimColor * (rFres * 0.16 + rBack * uSSS);
+        #include <dithering_fragment>`,
+      );
+  };
+  return mat;
+};
+
 const W = core!;
 const A = () => W.buf_a_ptr();
 const B = () => W.buf_b_ptr();
@@ -294,8 +324,8 @@ const iceAlpha = (() => {
 })();
 
 export const PALETTE = {
-  SNOW: std({ map: snowMap, normalMap: snowNormal, roughness: 0.82, envMapIntensity: 0.35 }, 5),
-  SNOW_SOFT: std({ color: '#e9eff7', roughness: 0.85, normalMap: snowNormal, envMapIntensity: 0.35 }, 9),
+  SNOW: addSnowRimSSS(std({ map: snowMap, normalMap: snowNormal, roughness: 0.82, envMapIntensity: 0.35 }, 5), '#bcd8ff', 0.16),
+  SNOW_SOFT: addSnowRimSSS(std({ color: '#e9eff7', roughness: 0.85, normalMap: snowNormal, envMapIntensity: 0.35 }, 9), '#c8e0ff', 0.18),
   ROAD: std({ map: roadMap, normalMap: roadNormal, roughnessMap: roadRough, metalness: 0.05 }),
   ROAD_JUNCTION: std({ map: roadMap, normalMap: roadNormal, roughnessMap: roadRough, alphaMap: junctionAlpha, transparent: true, depthWrite: false, metalness: 0.05 }),
   ROAD_DASH: new THREE.MeshBasicMaterial({ map: roadDashTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
@@ -380,7 +410,7 @@ const paintCache = new Map<string, THREE.MeshPhysicalMaterial>();
 export function carPaint(hex: string) {
   let m = paintCache.get(hex);
   if (!m) {
-    m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(hex).multiplyScalar(0.72), metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide });
+    m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(hex), metalness: 0.52, roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
     paintCache.set(hex, m);
   }
   return m;

@@ -1,3 +1,6 @@
+// Pure Web Audio procedural engine: 0 MB downloads, seamless continuous RPM per car,
+// dynamic surface textures, turbo spool, gear shifts, impacts & musical UI cues.
+
 export type SoundKind =
   | 'click' | 'pickup' | 'boost' | 'frost' | 'impact' | 'elim' | 'win' | 'lose'
   | 'menu_move' | 'confirm' | 'transition' | 'shield' | 'countdown_beep' | 'countdown_go';
@@ -15,36 +18,112 @@ export interface EngineOptions {
   surface?: Surface;
 }
 
-// idle, low, mid, high: the RPM each loop was made at
-const RPM: Record<Exclude<CarId, 'volt_v12'>, number[]> = {
-  raven_gt: [900, 2400, 4500, 7200],
-  ironclad: [700, 1900, 3600, 6200],
-  polar_x: [750, 1600, 2800, 4600],
-  blizzard_rs: [1100, 3000, 5300, 7800],
-  frostbite: [1200, 3100, 5600, 8200],
-  ghostline: [800, 2200, 4400, 7600],
-  icebreaker: [1800, 4200, 6800, 9800],
-};
-const VOLT_POINTS = [0, 0.22, 0.55, 1];
-const LAYERS = ['idle', 'low_rpm', 'acceleration', 'high_rpm'];
-const HAS_TURBO: CarId[] = ['raven_gt', 'polar_x', 'blizzard_rs', 'frostbite', 'ghostline'];
-const SURFACES: Surface[] = ['asphalt', 'snow', 'ice', 'gravel'];
-const UI_FILE: Partial<Record<SoundKind, string>> = {
-  click: 'click', pickup: 'pickup', frost: 'frost', elim: 'elimination', win: 'victory',
-  lose: 'defeat', menu_move: 'menu_move', confirm: 'confirm', transition: 'transition',
-  shield: 'shield', countdown_beep: 'countdown_beep', countdown_go: 'countdown_go',
+interface CarSynthSpec {
+  baseHz: number;
+  maxHz: number;
+  harmonics: [OscillatorType, number, number][]; // [type, frequency multiplier, gain weight]
+  filterBase: number;
+  filterRange: number;
+  filterQ: number;
+  drive: number;       // soft exhaust saturation 0.2..3.0
+  lfoDepth: number;    // subtle cylinder firing flutter
+  turbo?: { baseHz: number; topHz: number; vol: number };
+  electric?: boolean;
+}
+
+const CAR_SYNTH: Record<CarId, CarSynthSpec> = {
+  // Crisp twin-turbo V8 grand tourer
+  raven_gt: {
+    baseHz: 48, maxHz: 175,
+    harmonics: [['sawtooth', 1, 0.50], ['triangle', 2, 0.34], ['sawtooth', 1.5, 0.20], ['sine', 0.5, 0.42]],
+    filterBase: 260, filterRange: 1450, filterQ: 1.6, drive: 1.6, lfoDepth: 0.14,
+    turbo: { baseHz: 950, topHz: 2800, vol: 0.11 },
+  },
+  // Deep heavy-torque muscle / armored V8
+  ironclad: {
+    baseHz: 34, maxHz: 118,
+    harmonics: [['sawtooth', 1, 0.58], ['sine', 0.5, 0.58], ['triangle', 1.5, 0.22], ['square', 2, 0.12]],
+    filterBase: 190, filterRange: 900, filterQ: 1.3, drive: 2.2, lfoDepth: 0.22,
+  },
+  // Mid-tone rally boxer / off-roader with turbo whistle
+  polar_x: {
+    baseHz: 42, maxHz: 142,
+    harmonics: [['sawtooth', 1, 0.46], ['triangle', 1.33, 0.32], ['sawtooth', 2, 0.22], ['sine', 0.5, 0.46]],
+    filterBase: 230, filterRange: 1200, filterQ: 1.8, drive: 1.75, lfoDepth: 0.18,
+    turbo: { baseHz: 820, topHz: 2500, vol: 0.13 },
+  },
+  // Smooth dual-inverter electric hypercar
+  volt_v12: {
+    baseHz: 140, maxHz: 880,
+    harmonics: [['sine', 1, 0.52], ['triangle', 2, 0.28], ['sine', 3.01, 0.14], ['sine', 0.5, 0.26]],
+    filterBase: 420, filterRange: 2600, filterQ: 2.2, drive: 0.35, lfoDepth: 0.02,
+    electric: true,
+  },
+  // Sharp high-revving rally inline-4
+  blizzard_rs: {
+    baseHz: 58, maxHz: 215,
+    harmonics: [['sawtooth', 1, 0.44], ['triangle', 2, 0.38], ['sawtooth', 3, 0.14], ['sine', 0.5, 0.30]],
+    filterBase: 300, filterRange: 1650, filterQ: 1.7, drive: 1.5, lfoDepth: 0.12,
+    turbo: { baseHz: 1100, topHz: 3200, vol: 0.12 },
+  },
+  // Aggressive supercharged high-rev screamer
+  frostbite: {
+    baseHz: 62, maxHz: 240,
+    harmonics: [['sawtooth', 1, 0.46], ['sawtooth', 2, 0.26], ['triangle', 1.5, 0.28], ['sine', 0.5, 0.28]],
+    filterBase: 340, filterRange: 1850, filterQ: 2.0, drive: 1.85, lfoDepth: 0.10,
+    turbo: { baseHz: 1350, topHz: 3600, vol: 0.14 },
+  },
+  // Sleek refined straight-6 purr
+  ghostline: {
+    baseHz: 46, maxHz: 188,
+    harmonics: [['triangle', 1, 0.52], ['sawtooth', 1.5, 0.26], ['sine', 2, 0.30], ['sine', 0.5, 0.36]],
+    filterBase: 270, filterRange: 1350, filterQ: 1.4, drive: 1.15, lfoDepth: 0.09,
+    turbo: { baseHz: 1050, topHz: 2750, vol: 0.09 },
+  },
+  // Ultra-high-RPM turbine/formula edge
+  icebreaker: {
+    baseHz: 74, maxHz: 295,
+    harmonics: [['sawtooth', 1, 0.40], ['triangle', 2, 0.34], ['sine', 3, 0.18], ['sine', 0.5, 0.24]],
+    filterBase: 390, filterRange: 2150, filterQ: 2.1, drive: 1.35, lfoDepth: 0.08,
+  },
 };
 
 const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 
-interface Loop { src: AudioBufferSourceNode; gain: GainNode }
-
-// Gentle, balanced web-game mix levels (no ear-crashing clipping!)
 const MASTER_VOL = 0.36;
-const BUS_ENGINE = 0.36;
-const BUS_SURFACE = 0.22;
-const BUS_SFX = 0.40;
-const BUS_UI = 0.28;
+const BUS_ENGINE = 0.38;
+const BUS_SURFACE = 0.24;
+const BUS_SFX = 0.42;
+const BUS_UI = 0.30;
+
+function makeDistortionCurve(amount: number) {
+  const n = 256;
+  const curve = new Float32Array(n);
+  const k = Math.max(0.1, amount) * 3.0;
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / n - 1;
+    curve[i] = Math.tanh(x * k) / Math.tanh(k);
+  }
+  return curve;
+}
+
+interface EngineRig {
+  groupGain: GainNode;
+  filter: BiquadFilterNode;
+  oscs: { osc: OscillatorNode; mult: number }[];
+  lfo: OscillatorNode;
+  lfoGain: GainNode;
+  turboOsc: OscillatorNode | null;
+  turboGain: GainNode | null;
+  boostSrc: AudioBufferSourceNode;
+  boostFilter: BiquadFilterNode;
+  boostGain: GainNode;
+}
+
+interface SurfaceNode {
+  filter: BiquadFilterNode;
+  gain: GainNode;
+}
 
 export class InkAudio {
   muted = false;
@@ -56,13 +135,13 @@ export class InkAudio {
   private surfaceBus!: GainNode;
   private sfxBus!: GainNode;
   private uiBus!: GainNode;
+  private whiteNoise!: AudioBuffer;
+  private pinkNoise!: AudioBuffer;
 
   private car: CarId = 'raven_gt';
   private surface: Surface = 'snow';
-  private buffers = new Map<string, Promise<AudioBuffer | null>>();
-  private decoded = new Map<string, AudioBuffer>();
-  private loops = new Map<string, Loop>();
-  private loadToken = 0;
+  private rig: EngineRig | null = null;
+  private surfaces = new Map<Surface | 'drift', SurfaceNode>();
 
   private gear = 0;
   private lastSpeed = 0;
@@ -74,8 +153,10 @@ export class InkAudio {
   private lastBoostShot = -10;
   private lastDecel = -10;
   private lastImpact = -10;
+  private revSmooth = 0;
 
-  constructor(private base = './audio/') {}
+  // Kept for constructor compatibility with game.ts
+  constructor(_base = './audio/') {}
 
   /** Call from a click or key press. Browsers block sound until then. */
   unlock() {
@@ -88,13 +169,18 @@ export class InkAudio {
     if (!AC) return;
     this.ctx = new AC();
 
-    // Soft limiter/compressor to prevent any harsh spikes when multiple WAVs overlap
+    // Gentle high-cut filter + soft limiter keeps everything silky and clip-free
+    const silk = this.ctx.createBiquadFilter();
+    silk.type = 'lowpass';
+    silk.frequency.value = 13500;
+    silk.Q.value = 0.5;
+
     const comp = this.ctx.createDynamicsCompressor();
     comp.threshold.value = -16;
     comp.knee.value = 14;
     comp.ratio.value = 4;
-    comp.attack.value = 0.01;
-    comp.release.value = 0.25;
+    comp.attack.value = 0.008;
+    comp.release.value = 0.22;
 
     this.master = this.ctx.createGain();
     this.master.gain.value = this.muted ? 0 : MASTER_VOL;
@@ -112,11 +198,142 @@ export class InkAudio {
     this.surfaceBus.connect(this.master);
     this.sfxBus.connect(this.master);
     this.uiBus.connect(this.master);
-    this.master.connect(comp).connect(this.ctx.destination);
+    this.master.connect(silk).connect(comp).connect(this.ctx.destination);
 
-    for (const f of Object.values(UI_FILE)) if (f) void this.load(`ui/${f}`);
-    void this.load('surfaces/handbrake');
-    void this.startLoops();
+    this.buildNoiseBuffers();
+    this.buildSurfaces();
+    this.buildEngineRig(this.car);
+  }
+
+  private buildNoiseBuffers() {
+    const ctx = this.ctx!;
+    const len = ctx.sampleRate * 2;
+    this.whiteNoise = ctx.createBuffer(1, len, ctx.sampleRate);
+    this.pinkNoise = ctx.createBuffer(1, len, ctx.sampleRate);
+    const w = this.whiteNoise.getChannelData(0);
+    const p = this.pinkNoise.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const n = Math.random() * 2 - 1;
+      w[i] = n;
+      b0 = 0.997 * b0 + n * 0.029;
+      b1 = 0.985 * b1 + n * 0.032;
+      b2 = 0.950 * b2 + n * 0.048;
+      p[i] = (b0 + b1 + b2 + n * 0.18) * 1.4;
+    }
+  }
+
+  private buildSurfaces() {
+    const ctx = this.ctx!;
+    const defs: [Surface | 'drift', BiquadFilterType, number, number, boolean][] = [
+      ['asphalt', 'bandpass', 240, 0.9, true],
+      ['snow', 'bandpass', 880, 0.85, true],
+      ['ice', 'bandpass', 3100, 1.8, false],
+      ['gravel', 'bandpass', 1500, 1.2, false],
+      ['drift', 'bandpass', 1120, 4.2, false],
+    ];
+    for (const [name, type, freq, Q, usePink] of defs) {
+      const src = ctx.createBufferSource();
+      src.buffer = usePink ? this.pinkNoise : this.whiteNoise;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = Q;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter).connect(gain).connect(this.surfaceBus);
+      src.start(ctx.currentTime, Math.random() * 1.5);
+      this.surfaces.set(name, { filter, gain });
+    }
+  }
+
+  private tearDownEngineRig() {
+    const ctx = this.ctx;
+    const old = this.rig;
+    this.rig = null;
+    if (!ctx || !old) return;
+    const now = ctx.currentTime;
+    try {
+      old.groupGain.gain.cancelScheduledValues(now);
+      old.groupGain.gain.setTargetAtTime(0, now, 0.025);
+      const stopAt = now + 0.1;
+      for (const o of old.oscs) o.osc.stop(stopAt);
+      old.lfo.stop(stopAt);
+      old.turboOsc?.stop(stopAt);
+      old.boostSrc.stop(stopAt);
+    } catch { /* already stopped */ }
+  }
+
+  private buildEngineRig(id: CarId) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.tearDownEngineRig();
+    const spec = CAR_SYNTH[id];
+
+    const groupGain = ctx.createGain();
+    groupGain.gain.value = 0;
+
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = makeDistortionCurve(spec.drive);
+    shaper.oversample = '2x';
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = spec.filterBase;
+    filter.Q.value = spec.filterQ;
+
+    const mix = ctx.createGain();
+    mix.gain.value = 0.52;
+
+    mix.connect(shaper).connect(filter).connect(groupGain).connect(this.engineBus);
+
+    // Subtle cylinder-firing LFO modulation on mix gain
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = spec.baseHz * 0.5;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = spec.lfoDepth * 0.18;
+    lfo.connect(lfoGain).connect(mix.gain);
+    lfo.start();
+
+    const oscs: { osc: OscillatorNode; mult: number }[] = [];
+    for (const [type, mult, weight] of spec.harmonics) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = spec.baseHz * mult;
+      const g = ctx.createGain();
+      g.gain.value = weight;
+      osc.connect(g).connect(mix);
+      osc.start();
+      oscs.push({ osc, mult });
+    }
+
+    let turboOsc: OscillatorNode | null = null;
+    let turboGain: GainNode | null = null;
+    if (spec.turbo) {
+      turboOsc = ctx.createOscillator();
+      turboOsc.type = 'sine';
+      turboOsc.frequency.value = spec.turbo.baseHz;
+      turboGain = ctx.createGain();
+      turboGain.gain.value = 0;
+      turboOsc.connect(turboGain).connect(groupGain);
+      turboOsc.start();
+    }
+
+    const boostSrc = ctx.createBufferSource();
+    boostSrc.buffer = this.pinkNoise;
+    boostSrc.loop = true;
+    const boostFilter = ctx.createBiquadFilter();
+    boostFilter.type = 'bandpass';
+    boostFilter.frequency.value = 520;
+    boostFilter.Q.value = 1.4;
+    const boostGain = ctx.createGain();
+    boostGain.gain.value = 0;
+    boostSrc.connect(boostFilter).connect(boostGain).connect(groupGain);
+    boostSrc.start();
+
+    this.rig = { groupGain, filter, oscs, lfo, lfoGain, turboOsc, turboGain, boostSrc, boostFilter, boostGain };
   }
 
   setMuted(m: boolean) {
@@ -129,14 +346,19 @@ export class InkAudio {
     this.gear = 0;
     this.lastSpeed = 0;
     this.throttle = 0;
+    this.revSmooth = 0;
     this.wasActive = false;
     this.wasBoosting = false;
     this.wasHandbrake = false;
     if (this.ctx) {
-      this.startGraceUntil = this.ctx.currentTime + 0.55;
-      for (const l of this.loops.values()) {
-        l.gain.gain.cancelScheduledValues(this.ctx.currentTime);
-        l.gain.gain.setValueAtTime(0, this.ctx.currentTime);
+      this.startGraceUntil = this.ctx.currentTime + 0.45;
+      if (this.rig) {
+        this.rig.groupGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.rig.groupGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+      }
+      for (const s of this.surfaces.values()) {
+        s.gain.gain.cancelScheduledValues(this.ctx.currentTime);
+        s.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
       }
     }
   }
@@ -146,20 +368,22 @@ export class InkAudio {
     if (id === this.car) return;
     this.car = id;
     this.resetState();
-    if (this.ctx) void this.startLoops();
+    if (this.ctx) this.buildEngineRig(id);
   }
 
   /** Call every frame. */
   updateEngine(speed: number, boosting: boolean, active: boolean, opts: EngineOptions = {}) {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || !this.rig) return;
     if (opts.surface) this.surface = opts.surface;
 
     const now = ctx.currentTime;
+    const rig = this.rig;
 
     if (!active) {
       if (this.wasActive) {
-        for (const l of this.loops.values()) this.ramp(l.gain.gain, 0, 0.08);
+        this.ramp(rig.groupGain.gain, 0, 0.09);
+        for (const s of this.surfaces.values()) this.ramp(s.gain.gain, 0, 0.09);
       }
       this.wasActive = false;
       this.wasBoosting = this.wasHandbrake = false;
@@ -168,16 +392,17 @@ export class InkAudio {
       return;
     }
 
-    // Smooth fade-in whenever race starts or resumes so engines never pop in at frame 0
     if (!this.wasActive) {
       this.wasActive = true;
-      this.startGraceUntil = Math.max(this.startGraceUntil, now + 0.45);
+      this.startGraceUntil = Math.max(this.startGraceUntil, now + 0.4);
       this.lastSpeed = speed;
       this.gear = 0;
       this.throttle = 0;
+      this.revSmooth = 0;
     }
+
     const inGrace = now < this.startGraceUntil;
-    const fadeIn = inGrace ? clamp(1 - (this.startGraceUntil - now) / 0.45, 0.08, 1) : 1;
+    const fadeIn = inGrace ? clamp(1 - (this.startGraceUntil - now) / 0.4, 0.08, 1) : 1;
 
     const ratio = clamp(Math.abs(speed) / this.maxSpeed);
     const guess = speed > this.lastSpeed + 0.001 ? 1 : ratio > 0.05 ? 0.55 : 0;
@@ -186,202 +411,220 @@ export class InkAudio {
     this.throttle += (target - this.throttle) * 0.1;
     this.lastSpeed = speed;
 
-    const electric = this.car === 'volt_v12';
+    const spec = CAR_SYNTH[this.car];
+    let targetRev = ratio;
 
-    // Simulate a 5-speed gearbox with hysteresis
-    let rev = ratio;
-    if (!electric) {
+    // 5-speed automatic gearbox with hysteresis for non-electric cars
+    if (!spec.electric) {
       const gears = 5;
       let gear = Math.min(gears - 1, Math.floor(ratio * gears));
-      if (gear < this.gear && ratio * gears > this.gear - 0.15) gear = this.gear;
+      if (gear < this.gear && ratio * gears > this.gear - 0.16) gear = this.gear;
       if (gear !== this.gear) {
         if (!inGrace && gear > this.gear && ratio > 0.12) {
-          this.shot(`vehicles/${this.car}/gear_shift`, 0.24, 1, this.sfxBus);
+          this.playGearShift(!!spec.turbo);
         }
         this.gear = gear;
       }
       const inGear = clamp(ratio * gears - gear);
-      rev = ratio < 0.02 ? 0 : clamp(0.28 + inGear * 0.55 + gear * 0.04);
+      targetRev = ratio < 0.02 ? 0 : clamp(0.24 + inGear * 0.62 + gear * 0.04 + (boosting ? 0.14 : 0));
+    } else {
+      targetRev = clamp(ratio + (boosting ? 0.18 : 0));
     }
 
-    const points = electric
-      ? VOLT_POINTS
-      : RPM[this.car as keyof typeof RPM].map((r, _, a) => (r - a[0]) / (a[3] - a[0]));
-    let i = 0;
-    while (i < 2 && rev > points[i + 1]) i++;
-    const mix = clamp((rev - points[i]) / (points[i + 1] - points[i]));
-    const load = 0.62 + 0.38 * this.throttle;
+    this.revSmooth += (targetRev - this.revSmooth) * 0.14;
+    const freq = spec.baseHz + (spec.maxHz - spec.baseHz) * this.revSmooth;
 
-    // Gentle idle presence (not loud humming at 0 km/h)
-    const speedAtten = ratio < 0.04 ? 0.48 : 1.0;
+    for (const o of rig.oscs) {
+      this.ramp(o.osc.frequency, freq * o.mult, 0.045);
+    }
+    this.ramp(rig.lfo.frequency, freq * 0.5, 0.05);
 
-    LAYERS.forEach((name, k) => {
-      const loop = this.loops.get(name);
-      if (!loop) return;
-      const weight = k === i ? Math.cos(mix * Math.PI / 2) : k === i + 1 ? Math.sin(mix * Math.PI / 2) : 0;
-      let rate: number;
-      if (electric) {
-        rate = (70 + 1500 * rev) / (70 + 1500 * points[k]);
-      } else {
-        const rpm = RPM[this.car as keyof typeof RPM];
-        rate = (rpm[0] + rev * (rpm[3] - rpm[0])) / rpm[k];
-      }
-      this.ramp(loop.gain.gain, weight * load * speedAtten * fadeIn * 0.42, inGrace ? 0.14 : 0.07);
-      this.ramp(loop.src.playbackRate, clamp(rate, 0.7, 1.48), 0.08);
-    });
+    const load = 0.58 + 0.42 * this.throttle;
+    const idleAtten = ratio < 0.03 ? 0.42 : 1.0;
+    this.ramp(rig.groupGain.gain, load * idleAtten * fadeIn * 0.62, inGrace ? 0.12 : 0.06);
 
-    const turbo = this.loops.get('turbo_spool');
-    if (turbo) {
-      this.ramp(turbo.gain.gain, this.throttle * rev * fadeIn * 0.14, 0.22);
-      this.ramp(turbo.src.playbackRate, 0.72 + rev * 0.46, 0.12);
+    const cutoff = spec.filterBase + spec.filterRange * (this.revSmooth * 0.72 + this.throttle * 0.28 + (boosting ? 0.22 : 0));
+    this.ramp(rig.filter.frequency, cutoff, 0.06);
+
+    if (rig.turboOsc && rig.turboGain && spec.turbo) {
+      const tFreq = spec.turbo.baseHz + (spec.turbo.topHz - spec.turbo.baseHz) * this.revSmooth;
+      this.ramp(rig.turboOsc.frequency, tFreq, 0.08);
+      this.ramp(rig.turboGain.gain, this.throttle * this.revSmooth * spec.turbo.vol * fadeIn * (boosting ? 1.55 : 1), 0.14);
     }
 
-    if (!inGrace && boosting && !this.wasBoosting) this.boostShot();
+    if (!inGrace && boosting && !this.wasBoosting) this.playBoostShot();
     this.wasBoosting = boosting;
-    const bl = this.loops.get('boost_loop');
-    if (bl) this.ramp(bl.gain.gain, boosting ? 0.26 * fadeIn : 0, 0.14);
+    this.ramp(rig.boostGain.gain, boosting ? 0.30 * fadeIn : 0, 0.12);
+    this.ramp(rig.boostFilter.frequency, 480 + this.revSmooth * 920, 0.1);
 
-    if (!inGrace && !boosting && before > 0.7 && target < 0.2 && ratio > 0.35 && now - this.lastDecel > 2.2) {
+    if (!inGrace && !boosting && before > 0.7 && target < 0.2 && ratio > 0.36 && now - this.lastDecel > 2.2) {
       this.lastDecel = now;
-      this.shot(`vehicles/${this.car}/deceleration`, 0.24, 1, this.sfxBus);
+      if (!spec.electric) this.playDecelBurble();
     }
 
     const slip = clamp(opts.slip ?? 0);
-    for (const s of SURFACES) {
-      const l = this.loops.get(s);
-      if (!l) continue;
-      this.ramp(l.gain.gain, s === this.surface ? ratio * fadeIn * 0.28 : 0, 0.14);
-      this.ramp(l.src.playbackRate, 0.75 + ratio * 0.48, 0.1);
+    for (const [name, s] of this.surfaces.entries()) {
+      if (name === 'drift') {
+        this.ramp(s.gain.gain, slip * ratio * fadeIn * 0.38, 0.09);
+        this.ramp(s.filter.frequency, 920 + slip * 480 + ratio * 240, 0.08);
+      } else {
+        const vol = name === this.surface ? ratio * fadeIn * 0.34 : 0;
+        this.ramp(s.gain.gain, vol, 0.12);
+        const baseF = name === 'asphalt' ? 200 : name === 'snow' ? 760 : name === 'ice' ? 2600 : 1250;
+        this.ramp(s.filter.frequency, baseF + ratio * (name === 'ice' ? 1400 : 520), 0.09);
+      }
     }
-    const drift = this.loops.get('drift');
-    if (drift) this.ramp(drift.gain.gain, slip * ratio * fadeIn * 0.34, 0.1);
 
     const hb = !!opts.handbrake;
-    if (!inGrace && hb && !this.wasHandbrake) this.shot('surfaces/handbrake', 0.32, 1, this.surfaceBus);
+    if (!inGrace && hb && !this.wasHandbrake) this.playHandbrake();
     this.wasHandbrake = hb;
   }
 
   /** strength is 0..1 and only matters for 'impact'. */
   play(type: SoundKind, strength = 0.5) {
     if (!this.ctx || this.muted) return;
-    if (type === 'boost') return this.boostShot();
-    if (type === 'impact') {
-      if (this.ctx.currentTime - this.lastImpact < 0.14) return;
-      this.lastImpact = this.ctx.currentTime;
-      const level = strength < 0.34 ? 'light' : strength < 0.67 ? 'medium' : 'heavy';
-      this.shot(
-        `vehicles/${this.car}/collision_${level}`,
-        0.28 + strength * 0.30,
-        0.95 + Math.random() * 0.1,
-        this.sfxBus,
-      );
-      return;
+    switch (type) {
+      case 'boost': this.playBoostShot(); break;
+      case 'impact': this.playImpact(clamp(strength)); break;
+      case 'click': this.tone(680, 420, 0.045, 'triangle', 0.18, this.uiBus); break;
+      case 'menu_move': this.tone(520, 620, 0.04, 'sine', 0.14, this.uiBus); break;
+      case 'confirm':
+        this.tone(523.25, 523.25, 0.08, 'triangle', 0.22, this.uiBus, 0);
+        this.tone(659.25, 659.25, 0.12, 'triangle', 0.24, this.uiBus, 0.06);
+        break;
+      case 'transition':
+        this.noiseBurst(0.18, 500, 2200, 0.14, this.uiBus, 'bandpass', 1.4);
+        break;
+      case 'pickup':
+        this.tone(587.33, 587.33, 0.08, 'sine', 0.24, this.uiBus, 0);
+        this.tone(880, 880, 0.10, 'sine', 0.22, this.uiBus, 0.06);
+        this.tone(1174.66, 1174.66, 0.16, 'triangle', 0.18, this.uiBus, 0.12);
+        break;
+      case 'frost':
+        this.noiseBurst(0.32, 4200, 1400, 0.22, this.sfxBus, 'bandpass', 2.4);
+        this.tone(1480, 920, 0.26, 'sine', 0.18, this.sfxBus);
+        break;
+      case 'shield':
+        this.tone(240, 480, 0.28, 'sine', 0.22, this.sfxBus);
+        this.tone(360, 720, 0.24, 'triangle', 0.14, this.sfxBus, 0.04);
+        break;
+      case 'elim':
+        this.tone(320, 90, 0.34, 'sawtooth', 0.24, this.sfxBus);
+        this.noiseBurst(0.28, 900, 220, 0.28, this.sfxBus, 'lowpass', 1.2);
+        break;
+      case 'countdown_beep':
+        this.tone(520, 520, 0.12, 'triangle', 0.26, this.uiBus);
+        break;
+      case 'countdown_go':
+        this.tone(784, 784, 0.14, 'triangle', 0.28, this.uiBus, 0);
+        this.tone(1046.5, 1046.5, 0.32, 'triangle', 0.30, this.uiBus, 0.05);
+        break;
+      case 'win':
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+          this.tone(f, f, 0.36, 'triangle', 0.22, this.uiBus, i * 0.08),
+        );
+        break;
+      case 'lose':
+        [392.0, 349.23, 311.13, 261.63].forEach((f, i) =>
+          this.tone(f, f * 0.96, 0.32, 'triangle', 0.20, this.uiBus, i * 0.11),
+        );
+        break;
     }
-    const file = UI_FILE[type];
-    if (!file) return;
-    const vol =
-      type === 'menu_move' ? 0.28 :
-      type === 'click' ? 0.32 :
-      type === 'transition' ? 0.34 :
-      type === 'confirm' ? 0.38 :
-      type === 'pickup' ? 0.40 :
-      type === 'shield' ? 0.42 :
-      type === 'frost' ? 0.46 :
-      type === 'elim' ? 0.52 :
-      0.46;
-    const bus = (type === 'frost' || type === 'shield' || type === 'elim') ? this.sfxBus : this.uiBus;
-    this.shot(`ui/${file}`, vol, 1, bus);
   }
 
-  private boostShot() {
-    if (!this.ctx || this.ctx.currentTime - this.lastBoostShot < 0.85) return;
+  private playGearShift(hasTurbo: boolean) {
+    if (!this.ctx) return;
+    // Brief subtle cut on the engine bus
+    const now = this.ctx.currentTime;
+    if (this.rig) {
+      this.rig.groupGain.gain.setTargetAtTime(0.18, now, 0.012);
+      this.rig.groupGain.gain.setTargetAtTime(0.55, now + 0.05, 0.045);
+    }
+    if (hasTurbo) {
+      // Soft blow-off valve flutter
+      this.noiseBurst(0.11, 3200, 1400, 0.14, this.sfxBus, 'bandpass', 3.0);
+    } else {
+      this.noiseBurst(0.06, 900, 420, 0.12, this.sfxBus, 'bandpass', 1.6);
+    }
+  }
+
+  private playBoostShot() {
+    if (!this.ctx || this.ctx.currentTime - this.lastBoostShot < 0.8) return;
     this.lastBoostShot = this.ctx.currentTime;
-    this.shot(`vehicles/${this.car}/boost`, 0.44, 1, this.sfxBus);
+    this.noiseBurst(0.36, 320, 1900, 0.28, this.sfxBus, 'bandpass', 1.2);
+    this.tone(180, 560, 0.26, 'sawtooth', 0.14, this.sfxBus);
+  }
+
+  private playDecelBurble() {
+    for (let i = 0; i < 3; i++) {
+      this.noiseBurst(0.055, 240, 120, 0.12 - i * 0.02, this.sfxBus, 'lowpass', 1.8, i * 0.075);
+    }
+  }
+
+  private playHandbrake() {
+    this.noiseBurst(0.22, 1300, 820, 0.22, this.surfaceBus, 'bandpass', 3.5);
+  }
+
+  private playImpact(strength: number) {
+    if (!this.ctx || this.ctx.currentTime - this.lastImpact < 0.14) return;
+    this.lastImpact = this.ctx.currentTime;
+    this.tone(140 - strength * 35, 38, 0.14 + strength * 0.14, 'triangle', 0.26 + strength * 0.28, this.sfxBus);
+    this.noiseBurst(0.1 + strength * 0.14, 1600 + strength * 1200, 260, 0.16 + strength * 0.26, this.sfxBus, 'lowpass', 1.0);
+  }
+
+  private tone(
+    f0: number,
+    f1: number,
+    dur: number,
+    type: OscillatorType,
+    vol: number,
+    bus: GainNode,
+    delay = 0,
+  ) {
+    const ctx = this.ctx!;
+    const t0 = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, t0);
+    if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g).connect(bus);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  }
+
+  private noiseBurst(
+    dur: number,
+    f0: number,
+    f1: number,
+    vol: number,
+    bus: GainNode,
+    type: BiquadFilterType = 'bandpass',
+    Q = 1.5,
+    delay = 0,
+  ) {
+    const ctx = this.ctx!;
+    const t0 = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.setValueAtTime(f0, t0);
+    if (f1 !== f0) filter.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + dur);
+    filter.Q.value = Q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.014);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(filter).connect(g).connect(bus);
+    src.start(t0, Math.random() * 1.2);
+    src.stop(t0 + dur + 0.02);
   }
 
   private ramp(param: AudioParam, value: number, time = 0.06) {
     param.setTargetAtTime(value, this.ctx!.currentTime, time);
-  }
-
-  private load(path: string): Promise<AudioBuffer | null> {
-    let p = this.buffers.get(path);
-    if (!p) {
-      p = fetch(`${this.base}${path}.wav`)
-        .then(r => {
-          if (!r.ok) throw new Error(`${r.status}`);
-          return r.arrayBuffer();
-        })
-        .then(data => this.ctx!.decodeAudioData(data))
-        .then(buf => { this.decoded.set(path, buf); return buf; })
-        .catch(err => {
-          console.warn(`[audio] could not load ${path}`, err);
-          this.buffers.delete(path);
-          return null;
-        });
-      this.buffers.set(path, p);
-    }
-    return p;
-  }
-
-  /** Plays a one-shot only if it is already loaded, so nothing arrives late. */
-  private shot(path: string, volume: number, rate = 1, bus?: GainNode) {
-    const buf = this.decoded.get(path);
-    if (!buf || !this.ctx) { void this.load(path); return; }
-    const src = this.ctx.createBufferSource();
-    const gain = this.ctx.createGain();
-    src.buffer = buf;
-    src.playbackRate.value = rate;
-    gain.gain.value = volume;
-    src.connect(gain).connect(bus ?? this.uiBus);
-    src.start();
-  }
-
-  private stopLoopsSmooth() {
-    const ctx = this.ctx;
-    const oldLoops = Array.from(this.loops.values());
-    this.loops.clear();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    for (const l of oldLoops) {
-      try {
-        l.gain.gain.cancelScheduledValues(now);
-        l.gain.gain.setTargetAtTime(0, now, 0.025);
-        l.src.stop(now + 0.09);
-      } catch { /* already stopped */ }
-    }
-  }
-
-  private async startLoops() {
-    const token = ++this.loadToken;
-    this.stopLoopsSmooth();
-
-    const dir = `vehicles/${this.car}/`;
-    const names = [...LAYERS, 'boost_loop', ...(HAS_TURBO.includes(this.car) ? ['turbo_spool'] : [])];
-    const wanted: [string, string][] = [
-      ...names.map(n => [n, dir + n] as [string, string]),
-      ...[...SURFACES, 'drift'].map(n => [n, `surfaces/${n}`] as [string, string]),
-    ];
-    for (const n of ['boost', 'deceleration', 'gear_shift',
-      'collision_light', 'collision_medium', 'collision_heavy']) void this.load(dir + n);
-
-    const bufs = await Promise.all(wanted.map(([, path]) => this.load(path)));
-    if (token !== this.loadToken || !this.ctx) return;
-
-    const now = this.ctx.currentTime;
-    wanted.forEach(([name], k) => {
-      const buf = bufs[k];
-      if (!buf) return;
-      const src = this.ctx!.createBufferSource();
-      const gain = this.ctx!.createGain();
-      src.buffer = buf;
-      src.loop = true;
-      gain.gain.setValueAtTime(0, now);
-      const isSurface = SURFACES.includes(name as Surface) || name === 'drift';
-      const targetBus = isSurface ? this.surfaceBus : this.engineBus;
-      src.connect(gain).connect(targetBus);
-      // Slight staggered random offset avoids phase-popping when multiple loops begin together
-      src.start(now, Math.random() * Math.min(0.25, buf.duration * 0.2));
-      this.loops.set(name, { src, gain });
-    });
   }
 }

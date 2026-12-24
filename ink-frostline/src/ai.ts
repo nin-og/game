@@ -194,14 +194,14 @@ export function computeAiDecision(
     return { turn: mem.escapeDir, gas: -1.0, useFrost: false, useBoost: false };
   }
 
-  // Staggered ~15 Hz decision rate cuts AI CPU cost by ~4x while steering stays smooth every tick
+  // High-precision ~24 Hz decision rate for sharp, tough AI driving
   mem.decisionTimer -= dt;
   if (mem.decisionTimer > 0) {
     return { turn: clamp(mem.lastTurn, -1, 1), gas: mem.lastGas, useFrost: false, useBoost: false };
   }
-  mem.decisionTimer = 0.068;
+  mem.decisionTimer = 0.042;
 
-  // --- Select best rival target (prefer close, alive rival not right in front of our nose with trail) ---
+  // --- Select best rival target across ALL alive cars (fair multi-target skirmishes, NOT player-only) ---
   let bestTarget: AiDriverView | null = null;
   let bestTargetScore = Infinity;
   let chasingBehindUs = false;
@@ -215,10 +215,11 @@ export function computeAiDecision(
 
     // Is rival behind us (good time to drop a Frost trap)?
     const angFromMe = wrapAngle(Math.atan2(o.z - me.z, o.x - me.x) - me.angle);
-    if (d < 15 && Math.abs(angFromMe) > 2.0) chasingBehindUs = true;
+    if (d < 16 && Math.abs(angFromMe) > 1.9) chasingBehindUs = true;
 
-    // Score prefers nearby rivals, slight preference to target player so matches stay exciting
-    const sc = d - (o.id === 0 ? 12 : 0) + (o.shield ? 10 : 0);
+    // Dynamic rival rotation: prefers nearest rival + slight rotating rivalry bias so AIs fight each other too
+    const rivalryBias = Math.sin(time * 0.28 + me.id * 2.1 + o.id * 3.7) * 14;
+    const sc = d + rivalryBias + (o.shield ? 10 : 0);
     if (sc < bestTargetScore) {
       bestTargetScore = sc;
       bestTarget = o;
@@ -340,22 +341,22 @@ export function computeAiDecision(
     }
   }
 
-  // Smooth steering output for natural human-like cornering
-  const rawTurn = clamp(bestOff * 1.45, -1, 1);
-  const smooth = 1 - Math.exp(-dt * (bestRayDanger > 120 ? 14 : 8));
+  // Smooth steering output for crisp, fast racing lines
+  const rawTurn = clamp(bestOff * 1.6, -1, 1);
+  const smooth = 1 - Math.exp(-dt * (bestRayDanger > 100 ? 18 : 11));
   mem.lastTurn += (rawTurn - mem.lastTurn) * smooth;
 
-  // Dynamic throttle: fast on clear straights, smart braking/feathering for hard swerves
-  let gas = 0.88;
+  // Aggressive pro throttle: stay fast through corners, only brake when truly about to hit a trail/wall
+  let gas = 1.0;
   const turnMag = Math.abs(rawTurn);
-  if (bestRayDanger > 380 && turnMag > 0.65) {
-    gas = -0.25; // hard emergency brake & turn to avoid trail/wall
-  } else if (bestRayDanger > 140 || turnMag > 0.8) {
-    gas = 0.34;
-  } else if (turnMag > 0.45 || onIce) {
-    gas = 0.62;
-  } else if (goalKind === 'attack' || goalKind === 'pickup') {
-    gas = 0.96;
+  if (bestRayDanger > 520 && turnMag > 0.65) {
+    gas = -0.15;
+  } else if (bestRayDanger > 220 && turnMag > 0.72) {
+    gas = 0.55;
+  } else if (turnMag > 0.58 || onIce) {
+    gas = 0.80;
+  } else {
+    gas = 1.0;
   }
 
   // --- Active ability usage (like real players!) ---

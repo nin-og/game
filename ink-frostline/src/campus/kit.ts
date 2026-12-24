@@ -1,9 +1,10 @@
-// Surfaces and building parts for the campus map. All textures are generated in code.
+// Surfaces and building parts for the campus map. Procedural textures are synthesized in Rust/WASM.
 import * as THREE from 'three';
-import { fbm, PALETTE } from '../materials';
+import { PALETTE } from '../materials';
+import { core, texFromWasm } from '../wasm';
 
 type RGB = [number, number, number];
-const hash = (x: number, y: number) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
+const W = () => core!;
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, repeat = true) {
   const c = document.createElement('canvas');
@@ -15,57 +16,51 @@ export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext
   t.anisotropy = 8;
   return t;
 }
-function noiseTex(size: number, fn: (u: number, v: number, x: number, y: number) => RGB) {
-  return canvasTex(size, size, g => {
-    const d = g.createImageData(size, size);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const c = fn(x / size, y / size, x, y), i = (y * size + x) * 4;
-      d.data[i] = c[0]; d.data[i + 1] = c[1]; d.data[i + 2] = c[2]; d.data[i + 3] = 255;
-    }
-    g.putImageData(d, 0, 0);
-  });
-}
-const speckled = (base: RGB, blotch: number, grain: number, freq = 5) => noiseTex(256, (u, v, x, y) => {
-  const k = (fbm(u, v, freq, 5, base[0]) - 0.5) * blotch + (hash(x, y) - 0.5) * grain;
-  return [base[0] + k, base[1] + k, base[2] + k * 0.85];
-});
+const speckled = (base: RGB, blotch: number, grain: number, freq = 5) => {
+  const w = W();
+  w.gen_speckled(256, base[0], base[1], base[2], blotch, grain, freq, base[0]);
+  return texFromWasm(w.buf_a_ptr(), 256, 256);
+};
 const std = (p: THREE.MeshStandardMaterialParameters, tile = 0) => {
   const m = new THREE.MeshStandardMaterial(p);
   if (tile) m.userData['tile'] = tile;
   return m;
 };
 const flat = (color: string, roughness = 0.85) => std({ color, roughness });
-/** Rendered masonry with visible courses, so walls read like the brick and stone cabins. */
-const wall = (base: RGB) => std({
-  roughness: 0.9, normalMap: PALETTE.BRICK_TAN.normalMap!,
-  map: noiseTex(256, (u, v, x, y) => {
-    const row = Math.floor(v * 14), bx = u * 7 + (row % 2) * 0.5, gap = (v * 14) % 1 < 0.1 || bx % 1 < 0.05;
-    const k = (hash(Math.floor(bx) % 7, row) - 0.5) * 30 + (fbm(u, v, 4, 5, base[0]) - 0.5) * 30 + (hash(x, y) - 0.5) * 12 - (gap ? 34 : 0);
-    return [base[0] + k, base[1] + k, base[2] + k * 0.85];
-  }),
-}, 3.6);
-/** Green sheet roofing with snow lying on it in patches. */
-const snowyGreen = std({
-  roughness: 0.65, normalMap: PALETTE.ROOF_RED.normalMap!,
-  map: noiseTex(256, (u, v, x, y) => {
-    const k = (hash(x, y) - 0.5) * 16 + (u * 12 % 1 < 0.08 ? -28 : 0);
-    const f = Math.min(1, Math.max(0, fbm(u, v, 4, 5, 40) - 0.47) * 5);
-    return [78 + k + (226 - 78) * f, 128 + k + (233 - 128) * f, 110 + k + (242 - 110) * f];
-  }),
-}, 5);
+/** Rendered masonry with visible courses, synthesized in Rust/WASM. */
+const wall = (base: RGB) => {
+  const w = W();
+  w.gen_wall(256, base[0], base[1], base[2], base[0]);
+  return std({
+    roughness: 0.9,
+    normalMap: PALETTE.BRICK_TAN.normalMap!,
+    map: texFromWasm(w.buf_a_ptr(), 256, 256),
+  }, 3.6);
+};
+/** Green sheet roofing with snow lying on it in patches, synthesized in Rust/WASM. */
+const snowyGreen = (() => {
+  const w = W();
+  w.gen_snowy_green(256);
+  return std({
+    roughness: 0.65,
+    normalMap: PALETTE.ROOF_RED.normalMap!,
+    map: texFromWasm(w.buf_a_ptr(), 256, 256),
+  }, 5);
+})();
 
 export const groundMaps = {
   dry: speckled([150, 133, 96], 70, 30, 6),
   lawn: speckled([106, 122, 62], 66, 34, 7),
-  concrete: noiseTex(512, (u, v, x, y) => {
-    const k = (fbm(u, v, 5, 5, 31) - 0.5) * 34 + (hash(x, y) - 0.5) * 16 - (x % 256 < 2 || y % 256 < 2 ? 42 : 0);
-    return [178 + k, 174 + k, 165 + k];
-  }),
-  paver: noiseTex(256, (u, v, x, y) => {
-    const row = Math.floor(v * 10), bx = u * 10 + (row % 2) * 0.5, gap = (v * 10) % 1 < 0.1 || bx % 1 < 0.08;
-    const k = gap ? -30 : (hash(Math.floor(bx) % 10, row) - 0.5) * 34 + (hash(x, y) - 0.5) * 14;
-    return [176 + k, 140 + k, 122 + k];
-  }),
+  concrete: (() => {
+    const w = W();
+    w.gen_concrete(512);
+    return texFromWasm(w.buf_a_ptr(), 512, 512);
+  })(),
+  paver: (() => {
+    const w = W();
+    w.gen_paver(256);
+    return texFromWasm(w.buf_a_ptr(), 256, 256);
+  })(),
 };
 
 export const M = {
@@ -81,7 +76,11 @@ export const M = {
   window: PALETTE.WINDOW,
   ice: PALETTE.ICE_LAKE,
   slab: std({ map: speckled([150, 146, 140], 46, 20, 6), roughness: 0.95 }, 7),
-  granite: std({ map: noiseTex(256, (_u, _v, x, y) => { const k = (hash(x >> 1, y >> 1) - 0.5) * 80; return [172 + k, 132 + k, 120 + k]; }), roughness: 0.35, metalness: 0.15 }, 2),
+  granite: (() => {
+    const w = W();
+    w.gen_granite(256);
+    return std({ map: texFromWasm(w.buf_a_ptr(), 256, 256), roughness: 0.35, metalness: 0.15 }, 2);
+  })(),
   dark: flat('#3b3d42', 0.6),
   glass: std({ color: '#1d2b3a', roughness: 0.1, metalness: 0.75 }),
   skylight: std({ color: '#8fc4d8', roughness: 0.15, metalness: 0.5 }),

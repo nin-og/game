@@ -6,11 +6,38 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { fbm, glowTexture, waterUniforms } from './materials';
 
+export type TimeOfDay = 'auto' | 'day' | 'sunset' | 'night' | 'sunrise';
+export const TIME_OF_DAY_ORDER: TimeOfDay[] = ['auto', 'day', 'sunset', 'night', 'sunrise'];
+
 export interface Atmosphere {
   top: string; horizon: string; fog: string; sun: string; sunPower: number;
   hemiSky: string; hemiGround: string; hemiPower: number; mountain: string; exposure: number;
   stars: number;
+  sunDir?: [number, number, number];
 }
+// Shared Day / Sunset / Night / Sunrise themes usable on every map
+export const TIME_THEMES: Record<Exclude<TimeOfDay, 'auto'>, Atmosphere> = {
+  day: {
+    top: '#4f88cc', horizon: '#dde9f5', fog: '#ccdbe8', sun: '#fff4de', sunPower: 2.35,
+    hemiSky: '#c4dbf7', hemiGround: '#758090', hemiPower: 1.05, mountain: '#768da8', exposure: 0.96,
+    stars: 0.0, sunDir: [-0.35, 0.78, -0.45],
+  },
+  sunset: {
+    top: '#2b2d5c', horizon: '#f29b6b', fog: '#a87c78', sun: '#ff9c54', sunPower: 2.15,
+    hemiSky: '#9888c4', hemiGround: '#6e4c44', hemiPower: 1.15, mountain: '#4a3d5a', exposure: 1.08,
+    stars: 0.25, sunDir: [-0.88, 0.16, -0.38],
+  },
+  night: {
+    top: '#040818', horizon: '#1a2848', fog: '#121d36', sun: '#a6c4ff', sunPower: 1.25,
+    hemiSky: '#6d8cd0', hemiGround: '#3c3142', hemiPower: 0.92, mountain: '#121b30', exposure: 1.18,
+    stars: 1.0, sunDir: [-0.55, 0.42, -0.45],
+  },
+  sunrise: {
+    top: '#3d5f99', horizon: '#f5c7ad', fog: '#c8bec8', sun: '#ffd2a6', sunPower: 2.0,
+    hemiSky: '#c8b8dc', hemiGround: '#6d6266', hemiPower: 1.1, mountain: '#6c6882', exposure: 1.0,
+    stars: 0.12, sunDir: [0.85, 0.20, -0.42],
+  },
+};
 // One per map: village starry night, lake morning, mountain afternoon, harbour night
 export const ATMOSPHERES: Atmosphere[] = [
   { top: '#030716', horizon: '#1a2744', fog: '#121b30', sun: '#9cbcff', sunPower: 1.15, hemiSky: '#6b88cc', hemiGround: '#3b2c38', hemiPower: 0.82, mountain: '#121b30', exposure: 1.08, stars: 1.0 },
@@ -130,7 +157,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 220 });
+  Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, near: 1, far: 180 });
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.05;
   sun.shadow.radius = 2.0; // crisp soft shadows without heavy PCF shimmer
@@ -180,46 +207,133 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
   const puffs: { s: THREE.Sprite; o: THREE.Vector3; t: number }[] = [];
   let puffScale = 1;
 
+  // Lightweight volumetric ground-hugging fog shells (drifting atmospheric mist that veils distant map edges)
+  const volFogUniforms = {
+    uTime: { value: 0 },
+    uFogColor: { value: new THREE.Color('#1f304d') },
+    uGlowColor: { value: new THREE.Color('#c7dcff') },
+    uDensity: { value: 0.28 },
+    uSunDir: { value: SUN_DIR },
+  };
+  const volFogMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+    uniforms: volFogUniforms,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime, uDensity;
+      uniform vec3 uFogColor, uGlowColor, uSunDir;
+      varying vec3 vWorldPos;
+      varying vec2 vUv;
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+      float mistFbm(vec2 p) {
+        return vnoise(p) * 0.55 + vnoise(p * 2.1 + 3.7) * 0.30 + vnoise(p * 4.3 - 1.9) * 0.15;
+      }
+      void main() {
+        float dist = length(vWorldPos.xz - cameraPosition.xz);
+        // Gently fade in beyond 32 m so the car & immediate foreground stay crystal clear
+        float distFade = smoothstep(32.0, 165.0, dist) * (1.0 - smoothstep(230.0, 320.0, dist));
+        vec2 drift1 = vWorldPos.xz * 0.012 + vec2(uTime * 0.016, uTime * 0.008);
+        vec2 drift2 = vWorldPos.xz * 0.024 - vec2(uTime * 0.011, -uTime * 0.014);
+        float wisp = mistFbm(drift1) * 0.6 + mistFbm(drift2) * 0.4;
+        vec3 viewDir = normalize(vWorldPos - cameraPosition);
+        // Forward-scattered Mie glow when looking toward the sun/moon through the mist
+        float scatter = pow(max(dot(viewDir, normalize(uSunDir)), 0.0), 4.0);
+        vec3 col = mix(uFogColor, uGlowColor, scatter * 0.42);
+        float alpha = clamp((0.35 + wisp * 0.65) * distFade * uDensity, 0.0, 0.58);
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  const volFogGroup = new THREE.Group();
+  volFogGroup.name = 'VolumetricFog';
+  const mistPlane = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), volFogMat);
+  mistPlane.rotation.x = -Math.PI / 2;
+  mistPlane.position.y = 2.6;
+  volFogGroup.add(mistPlane);
+  scene.add(volFogGroup);
+
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   // Half-res bloom cuts fillrate cost by ~4x with virtually identical glow
-  const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, innerWidth >> 1), Math.max(1, innerHeight >> 1)), 0.36, 0.5, 1.0);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, innerWidth >> 1), Math.max(1, innerHeight >> 1)), 0.42, 0.55, 0.90);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envCache = new Map<number, THREE.WebGLRenderTarget>();
+  const envCache = new Map<string, THREE.WebGLRenderTarget>();
   let time = 0, count = 1200;
+  let currentMapId = 0;
+  let currentTimeOfDay: TimeOfDay = 'auto';
+  const activeSunDir = SUN_DIR.clone();
+
+  function applyAtmosphere(id: number, tod: TimeOfDay) {
+    const a = tod === 'auto' ? (ATMOSPHERES[id] ?? ATMOSPHERES[0]!) : TIME_THEMES[tod];
+    if (a.sunDir) activeSunDir.set(a.sunDir[0], a.sunDir[1], a.sunDir[2]).normalize();
+    else activeSunDir.copy(SUN_DIR);
+    uniforms.sunDir.value.copy(activeSunDir);
+    volFogUniforms.uSunDir.value.copy(activeSunDir);
+    uniforms.top.value.set(a.top);
+    uniforms.horizon.value.set(a.horizon);
+    uniforms.glow.value.set(a.sun);
+    (scene.fog as THREE.Fog).color.set(a.fog);
+    (scene.fog as THREE.Fog).near = id === 5 ? 75 : id === 4 ? 90 : 68;
+    (scene.fog as THREE.Fog).far = id === 5 ? 200 : id === 4 ? 360 : 290;
+    volFogUniforms.uFogColor.value.set(a.fog);
+    volFogUniforms.uGlowColor.value.set(a.sun);
+    volFogUniforms.uDensity.value = id === 5 ? 0.34 : id === 4 ? 0.24 : 0.18;
+    const mScale = id === 5 ? 2.6 : 1.0;
+    const mHeight = id === 5 ? 1.5 : 1.0;
+    mountainMeshes.forEach(mm => mm.scale.set(mScale, mHeight, mScale));
+    puffScale = id === 4 ? 1.65 : 1;
+    sun.color.set(a.sun); sun.intensity = a.sunPower;
+    hemi.color.set(a.hemiSky); hemi.groundColor.set(a.hemiGround); hemi.intensity = a.hemiPower;
+    renderer.toneMappingExposure = a.exposure;
+    mountains.forEach((m, i) => m.color.set(a.mountain).lerp(new THREE.Color(a.horizon), i * 0.35));
+    starUniforms.uOpacity.value = a.stars;
+    waterUniforms.uSkyColor.value.set(a.top);
+    waterUniforms.uHorizonColor.value.set(a.horizon);
+    waterUniforms.uBioStrength.value = 0.0;
+    const envKey = `${id}_${tod}`;
+    let env = envCache.get(envKey);
+    if (!env) {
+      const probe = new THREE.Scene();
+      probe.add(sky.clone());
+      env = pmrem.fromScene(probe, 0, 1, 700);
+      envCache.set(envKey, env);
+    }
+    scene.environment = env.texture;
+  }
 
   return {
     setMap(id: number, smoke: THREE.Vector3[]) {
-      const a = ATMOSPHERES[id] ?? ATMOSPHERES[0]!;
-      uniforms.top.value.set(a.top);
-      uniforms.horizon.value.set(a.horizon);
-      uniforms.glow.value.set(a.sun);
-      (scene.fog as THREE.Fog).color.set(a.fog);
-      (scene.fog as THREE.Fog).near = id === 5 ? 240 : id === 4 ? 95 : 68;
-      (scene.fog as THREE.Fog).far = id === 5 ? 1250 : id === 4 ? 430 : 310;
-      const mScale = id === 5 ? 2.6 : 1.0;
-      const mHeight = id === 5 ? 1.5 : 1.0;
-      mountainMeshes.forEach(mm => mm.scale.set(mScale, mHeight, mScale));
-      puffScale = id === 4 ? 1.65 : 1;
-      sun.color.set(a.sun); sun.intensity = a.sunPower;
-      hemi.color.set(a.hemiSky); hemi.groundColor.set(a.hemiGround); hemi.intensity = a.hemiPower;
-      renderer.toneMappingExposure = a.exposure;
-      mountains.forEach((m, i) => m.color.set(a.mountain).lerp(new THREE.Color(a.horizon), i * 0.35));
-      starUniforms.uOpacity.value = a.stars;
-      waterUniforms.uSkyColor.value.set(a.top);
-      waterUniforms.uHorizonColor.value.set(a.horizon);
-      waterUniforms.uBioStrength.value = 0.0;
-      let env = envCache.get(id);
-      if (!env) {
-        const probe = new THREE.Scene();
-        probe.add(sky.clone());
-        env = pmrem.fromScene(probe, 0, 1, 700);
-        envCache.set(id, env);
-      }
-      scene.environment = env.texture;
+      currentMapId = id;
+      applyAtmosphere(id, currentTimeOfDay);
       for (const p of puffs) { scene.remove(p.s); p.s.material.dispose(); }
       puffs.length = 0;
       smoke.forEach((o, k) => {
@@ -229,6 +343,10 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
           puffs.push({ s, o, t: i / 4 + k * 0.13 });
         }
       });
+    },
+    setTimeOfDay(tod: TimeOfDay) {
+      currentTimeOfDay = tod;
+      applyAtmosphere(currentMapId, tod);
     },
     /** phase 0..3 thickens the snowfall with the match weather */
     setSnow(phase: number) { count = [1800, 2250, 2700, FLAKES][phase] ?? FLAKES; },
@@ -251,10 +369,12 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
       const sx = Math.round(focus.x / snap) * snap;
       const sz = Math.round(focus.z / snap) * snap;
       sun.target.position.set(sx, 0, sz);
-      sun.position.set(sx, 0, sz).addScaledVector(SUN_DIR, 90);
+      sun.position.set(sx, 0, sz).addScaledVector(activeSunDir, 90);
       flakeUniforms.uTime.value = time;
       flakeUniforms.uFocus.value.copy(focus);
       flakeGeo.setDrawRange(0, count);
+      volFogUniforms.uTime.value = time;
+      volFogGroup.position.set(focus.x, 0, focus.z);
       for (const p of puffs) {
         const t = (p.t + time * 0.14) % 1;
         p.s.position.set(p.o.x + t * t * 2, p.o.y + t * 3.5 * puffScale, p.o.z);
@@ -264,6 +384,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
     },
     setQuality(q: 'low' | 'med' | 'high') {
       sun.castShadow = q !== 'low';
+      volFogGroup.visible = q !== 'low';
       const size = q === 'high' ? 2048 : 1024;
       if (sun.shadow.mapSize.x !== size) {
         sun.shadow.mapSize.set(size, size);

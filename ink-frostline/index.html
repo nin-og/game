@@ -14,11 +14,18 @@
 </div>
 <div id="wasm-tag" class="hidden"></div>
 
-<!-- MAIN MENU — Ice & Ember Left Arcade Stack -->
+<!-- SHARED CYBERPUNK MOUNTAIN PARALLAX BACKGROUND -->
+<div id="cyber-bg" class="cyber-bg" aria-hidden="true">
+  <div class="cyber-layer cyber-img" id="cyber-img"></div>
+  <div class="cyber-layer cyber-glow"></div>
+  <div class="cyber-vignette"></div>
+</div>
+
+<!-- MAIN MENU — Clean 3 Options: PLAY, GARAGE, SETTINGS -->
 <div class="screen menu-bg" id="scr-menu">
   <div class="ie-menu">
     <div class="ie-menu-top">
-      <span class="ie-season">SEASON I · WINTER EDITION</span>
+      <span class="ie-season">SEASON I · CYBER FROST</span>
     </div>
 
     <div class="ie-menu-core">
@@ -27,55 +34,132 @@
       </div>
 
       <nav class="ie-menu-nav">
-        <button class="gbtn selected" id="btn-play-now">RACE</button>
+        <button class="gbtn selected" id="btn-play-now">PLAY</button>
         <button class="gbtn" id="btn-cars">GARAGE</button>
-        <button class="gbtn" id="btn-maps">MAPS</button>
         <button class="gbtn" id="btn-menu-settings">SETTINGS</button>
       </nav>
-
-      <div class="ie-mode-picker">
-        <button class="ie-arrow" id="btn-mode-prev" aria-label="Previous mode">◀</button>
-        <span id="mode-label">PRACTICE · 3 AI</span>
-        <button class="ie-arrow" id="btn-mode-next" aria-label="Next mode">▶</button>
-      </div>
-
-      <div class="ie-player-meta">LV 12 · <b id="menu-credits">12,500 CR</b> · <span class="gem">250 ◆</span></div>
     </div>
 
     <div class="ie-prompt-bar">
       <span><kbd>ENTER</kbd> SELECT</span>
       <span><kbd>↑↓</kbd> MOVE</span>
-      <span><kbd>◀▶</kbd> MODE</span>
+      <span><kbd>T</kbd> TIME THEME</span>
     </div>
   </div>
 </div>
 
-<!-- FULL-SCREEN MAP SELECT -->
-<div class="screen maps-fs hidden" id="scr-maps">
-  <div class="mf-bg" id="mf-bg"></div>
-  <div class="mf-scrim"></div>
-  <div class="mf-content">
-    <div class="mf-top">
-      <button class="ie-back" id="btn-map-back"><kbd>ESC</kbd> BACK</button>
-      <span class="mf-counter" id="mf-counter">TRACK 01 / 05</span>
-      <button class="ie-back hidden" id="btn-map-glb">GLB</button>
+<!-- PLAY STEP 1: COMPACT MAP SELECT (small thumbnails, cyberpunk bg) -->
+<div class="screen wiz-screen hidden" id="scr-maps">
+  <div class="wiz-top">
+    <button class="ie-back" id="btn-map-back"><kbd>ESC</kbd> BACK</button>
+    <span class="wiz-step">STEP 1 / 3 · SELECT MAP</span>
+    <button class="ie-back hidden" id="btn-map-glb">GLB</button>
+  </div>
+
+  <div class="wiz-center">
+    <h2 class="wiz-title">CHOOSE YOUR TRACK</h2>
+    <div class="wiz-map-grid" id="map-grid"></div>
+  </div>
+
+  <div class="wiz-bottom">
+    <div class="wiz-selected-info">
+      <b id="mf-title">FROST VILLAGE</b>
+      <span id="mf-tagline">Lantern streets under the grand tree.</span>
+      <span id="mf-facts" class="wiz-facts"></span>
+    </div>
+    <button class="gbtn ember-cta" id="btn-map-next">NEXT: MODE ▶</button>
+  </div>
+</div>
+
+<!-- PLAY STEP 2: MODE & TIME-OF-DAY SELECT -->
+<div class="screen wiz-screen hidden" id="scr-mode">
+  <div class="wiz-top">
+    <button class="ie-back" id="btn-mode-back"><kbd>ESC</kbd> BACK</button>
+    <span class="wiz-step">STEP 2 / 3 · MODE & TIME</span>
+    <span></span>
+  </div>
+
+  <div class="wiz-center wiz-mode-panel">
+    <h2 class="wiz-title">MATCH SETTINGS</h2>
+
+    <div class="wiz-group">
+      <label class="wiz-label">MATCH MODE</label>
+      <div class="wiz-pill-row" id="wiz-mode-pills"></div>
     </div>
 
-    <div class="mf-info">
-      <div class="mf-kicker" id="mf-kicker">★ RECOMMENDED</div>
-      <h2 class="mf-title" id="mf-title">FROST VILLAGE</h2>
-      <p class="mf-tagline" id="mf-tagline">Lantern streets under the grand tree.</p>
-      <div class="mf-facts" id="mf-facts"></div>
-    </div>
-
-    <div class="mf-bottom">
-      <div class="mf-strip" id="map-grid"></div>
-      <div class="mf-cta-row">
-        <span class="mf-hint"><kbd>◀▶</kbd> CHANGE MAP</span>
-        <button class="gbtn ember-cta" id="btn-map-next">CHOOSE CAR ▶</button>
-      </div>
+    <div class="wiz-group">
+      <label class="wiz-label">TIME OF DAY</label>
+      <div class="wiz-pill-row" id="wiz-time-pills"></div>
     </div>
   </div>
+
+  <div class="wiz-bottom">
+    <div class="wiz-selected-info">
+      <b id="wiz-mode-summary">PRACTICE · 3 AI</b>
+      <span id="wiz-time-summary">AUTO ATMOSPHERE</span>
+    </div>
+    <button class="gbtn ember-cta" id="btn-mode-next">NEXT: CAR ▶</button>
+  </div>
+</div>
+
+<!-- PLAY STEP 3: CAR + CAR/TRAIL COLOR SELECT (NO TEST DRIVE, NO UPGRADES) -->
+<div class="screen wiz-screen hidden" id="scr-play-car">
+  <div class="wiz-top">
+    <button class="ie-back" id="btn-pcar-back"><kbd>ESC</kbd> BACK</button>
+    <span class="wiz-step">STEP 3 / 3 · CAR & COLORS</span>
+    <span></span>
+  </div>
+
+  <div class="wiz-center wiz-car-layout">
+    <div class="wiz-car-grid" id="pcar-grid"></div>
+
+    <aside class="wiz-car-side">
+      <div class="wiz-car-head">
+        <span class="pg-rarity r-epic" id="pcar-rarity">EPIC</span>
+        <h2 id="pcar-name">RAVEN GT</h2>
+        <p id="pcar-role">JDM Street Coupe</p>
+      </div>
+      <div id="pcar-stats" class="pg-stats"></div>
+
+      <div class="wiz-color-block">
+        <label class="wiz-label">CAR BODY COLOR</label>
+        <div class="wiz-swatches" id="pcar-body-swatches"></div>
+        <input type="color" id="pcar-body-hex" class="wiz-hex" value="#1d4ed8" title="Custom car color" />
+      </div>
+
+      <div class="wiz-color-block">
+        <label class="wiz-label">TRAIL COLOR</label>
+        <div class="wiz-swatches" id="pcar-trail-swatches"></div>
+        <input type="color" id="pcar-trail-hex" class="wiz-hex" value="#00d8ff" title="Custom trail color" />
+      </div>
+    </aside>
+  </div>
+
+  <div class="wiz-bottom">
+    <div class="wiz-selected-info">
+      <b id="pcar-summary">RAVEN GT</b>
+      <span>READY TO DROP IN</span>
+    </div>
+    <button class="gbtn ember-cta" id="btn-launch-race">START RACE ▶</button>
+  </div>
+</div>
+
+<!-- LOADING SCREEN WITH PROGRESS BAR -->
+<div class="screen wiz-screen hidden" id="scr-loading">
+  <div class="wiz-loading">
+    <h2 class="logo wiz-load-logo">FROSTLINE</h2>
+    <p id="load-stage" class="wiz-load-stage">PREPARING TRACK...</p>
+    <div class="wiz-load-bar">
+      <div class="wiz-load-fill" id="load-fill"></div>
+    </div>
+    <span id="load-pct" class="wiz-load-pct">0%</span>
+  </div>
+</div>
+
+<!-- PRE-RACE INTRO & 3-2-1-GO COUNTDOWN OVERLAY -->
+<div id="race-countdown" class="race-countdown hidden" aria-hidden="true">
+  <div id="intro-tag" class="intro-tag hidden">RACER 1 / 4</div>
+  <div id="cd-num" class="cd-num"></div>
 </div>
 
 <!-- OPEN GARAGE & CAR SELECT -->
@@ -207,6 +291,7 @@
     <div class="ie-settings-box">
       <button class="ie-set-btn" id="btn-sound">SOUND: ON</button>
       <button class="ie-set-btn" id="btn-quality">QUALITY: MED</button>
+      <button class="ie-set-btn" id="btn-time">TIME: AUTO</button>
       <button class="ie-set-btn" id="btn-fps-tog">FPS: OFF</button>
     </div>
     <button class="gbtn" id="btn-menu-p">MAIN MENU</button>

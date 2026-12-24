@@ -16,6 +16,7 @@ import { heightAt } from './terrain';
 import { plant, rand, treeKinds, type Placement } from './nature';
 import { parkedCar, wallRun } from './props';
 import { surroundings } from './surroundings';
+import { buildDirectorGarden } from './garden';
 
 /** Turned rectangle that cars cannot enter. `a` is its angle on the ground plane. */
 export interface Block { x: number; z: number; hw: number; hd: number; a: number; }
@@ -36,6 +37,8 @@ export interface Campus {
   greens: Pt[][];
   /** Turns the grass blades off for slower devices. */
   setGrass(on: boolean): void;
+  /** Shows only campus tiles, trees, snowbanks & reflectors inside the fog range around the player. */
+  updateVisibility(x: number, z: number, range?: number): void;
 }
 
 function distToTrack(x: number, z: number) {
@@ -75,6 +78,10 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     [[1040, 150], [1530, 150], [1540, 300], [1500, 390], [1400, 418], [1220, 432], [1045, 396], [1095, 290]],
     [[840, 195], [1075, 150], [1085, 290], [1040, 385], [905, 310]],
     [[600, 90], [875, 90], [875, 188], [600, 190]],
+    // Wide grassy-with-snow meadow surrounding Director's Residence (replaces dense west forest)
+    [[8, 430], [218, 420], [192, 540], [146, 635], [116, 748], [8, 740]],
+    // Additional open west lawn north of main road
+    [[20, 210], [310, 210], [240, 395], [20, 430]],
   ].map(poly => (poly as Pt[]).map(W));
   const ground = buildGround(roads, lawns);
   root.add(ground.mesh);
@@ -243,12 +250,18 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     }
   }
 
-  // ---- planting ----
+  // ---- planting (greatly thinned inside campus & completely cleared around Director's Residence) ----
+  const [dirX, dirZ] = W(SITES.director.at);
+  const nearDirector = (x: number, z: number) =>
+    Math.hypot(x - dirX, z - dirZ) < 110 || (x < wx(245) && z > wz(415));
+
   const kinds = treeKinds();
   const spots: Record<keyof typeof kinds, Placement[]> = { eucA: [], eucB: [], round: [], conifer: [], young: [], palm: [] };
   const taken = new Set<string>();
   const tree = (kind: keyof typeof kinds, x: number, z: number, s = 1, solid = true, margin = 2) => {
-    const key = `${Math.round(x / 2.5)},${Math.round(z / 2.5)}`;
+    // Keep Director's Residence meadow completely free of trees
+    if (nearDirector(x, z)) return;
+    const key = `${Math.round(x / 3.5)},${Math.round(z / 3.5)}`;
     if (taken.has(key) || !clear(x, z, margin)) return;
     taken.add(key);
     spots[kind].push({ x, z, s: s * (0.85 + rand() * 0.3), ry: rand() * 7 });
@@ -263,30 +276,34 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
       if (inside([x, z], w)) tree(mix[Math.floor(rand() * mix.length)]!, x, z, s, true, margin);
     }
   };
-  grove([[8, 190], [112, 62], [480, 30], [580, 80], [580, 180], [400, 215], [320, 300], [230, 430], [120, 620], [8, 700]], 2300, ['eucB', 'round', 'round', 'round'], 0.8, 4); // scrub forest
-  grove([[1345, 466], [1420, 455], [1500, 424], [1556, 362], [1530, 420], [1430, 470], [1345, 500]], 90, ['eucA', 'eucB'], 1, 2.5); // grove beside the gate
-  grove([[1080, 548], [1076, 505], [1100, 465], [1262, 470], [1262, 516]], 130, ['eucA', 'eucB'], 1, 2.5);
-  grove([[1275, 140], [1500, 130], [1520, 260], [1300, 250]], 160, ['young', 'round', 'conifer'], 0.8, 5); // scrub east of the academic block
-  for (let px = 846; px < 945; px += 13) for (let py = 206; py < 285; py += 11) tree('conifer', wx(px - (py - 206) * 0.35), wz(py), 1.15); // planted rows
-  // tall trees just inside and just outside the wall
+  // Dramatically reduced inner trees (removed dense 2300-tree west scrub forest near Director's Residence)
+  grove([[112, 62], [480, 30], [580, 80], [580, 175], [400, 210]], 95, ['eucB', 'round'], 0.85, 6);
+  grove([[1345, 466], [1420, 455], [1500, 424], [1556, 362], [1530, 420], [1430, 470], [1345, 500]], 18, ['eucA', 'eucB'], 0.95, 4); // light grove beside gate
+  grove([[1080, 548], [1076, 505], [1100, 465], [1262, 470], [1262, 516]], 22, ['eucA', 'eucB'], 0.95, 4);
+  grove([[1275, 140], [1500, 130], [1520, 260], [1300, 250]], 26, ['young', 'round', 'conifer'], 0.8, 7); // sparse accent trees east of academic block
+  // Wide-spaced decorative conifers instead of dense planted grid inside campus
+  for (let px = 856; px < 940; px += 28) for (let py = 216; py < 280; py += 28) tree('conifer', wx(px - (py - 206) * 0.3), wz(py), 1.05);
+  // Sparse rim trees mostly outside the wall (none inside near Director's Residence)
   boundary.concat([boundary[0]!]).forEach((b, i, all) => {
     if (!i || (i === all.length - 1)) return;
     const a = all[i - 1]!, len = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / len, nz = (b[0] - a[0]) / len;
-    for (let d = 3; d < len; d += 5.5) for (const off of [-5, 3.5]) {
-      if (rand() < 0.3) continue;
-      const x = a[0] + (b[0] - a[0]) * d / len + nx * off + rand() * 2, z = a[1] + (b[1] - a[1]) * d / len + nz * off + rand() * 2;
-      tree(rand() < 0.6 ? 'eucA' : 'eucB', x, z, 1, true, 3);
+    for (let d = 6; d < len; d += 18) {
+      if (rand() < 0.45) continue;
+      const x = a[0] + (b[0] - a[0]) * d / len + nx * 4.5 + rand() * 2, z = a[1] + (b[1] - a[1]) * d / len + nz * 4.5 + rand() * 2;
+      tree(rand() < 0.6 ? 'eucA' : 'eucB', x, z, 0.95, false, 4);
     }
   });
-  // young trees and shrubs lining the main roads, palms at the entrance
+  // Sparse roadside accent trees & entrance palms
   for (const r of roads) {
-    if (r.width < 7 || r.name === 'forecourt' || r.name === 'gate') continue;
+    if (r.width < 8 || r.name === 'forecourt' || r.name === 'gate') continue;
     const pts = resample(r.pts, 1);
-    for (let i = 4; i < pts.length - 2; i += 3) {
+    for (let i = 10; i < pts.length - 4; i += 24) {
       const [ax, az] = pts[i]!, [bx, bz] = pts[i + 1]!, l = Math.hypot(bx - ax, bz - az) || 1;
       for (const e of [-1, 1]) {
         const nx = e * -(bz - az) / l, nz = e * (bx - ax) / l;
-        if (i % 12 === 4) tree(r.name === 'main' && Math.abs(ax - gx) < 90 ? 'palm' : 'young', ax + nx * (r.width / 2 + 3.6), az + nz * (r.width / 2 + 3.6), 1, true, 2.4);
+        if (r.name === 'main' && Math.abs(ax - gx) < 90) {
+          tree('palm', ax + nx * (r.width / 2 + 3.8), az + nz * (r.width / 2 + 3.8), 1, true, 2.4);
+        }
         const hx = ax + nx * (r.width / 2 + 1.3), hz = az + nz * (r.width / 2 + 1.3);
         if (r.name === 'main' && Math.abs(ax - gx) < 120 && clear(hx, hz, 0.4) && inside([hx, hz], boundary)) {
           const bush = at(hx, hz);
@@ -297,13 +314,16 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     }
   }
   for (const e of [-1, 1]) for (let i = 0; i < 4; i++) tree('palm', gx + e * (14 + i * 0.5), wz(488 - i * 12), 1.1, true, 1);
-  for (let px = 1225; px <= 1362; px += 10) if (Math.abs(px - 1292) > 36) tree('conifer', wx(px), wz(372), 0.9, true, 0.6);
-  // countryside
-  for (let i = 0; i < 900; i++) {
-    const x = (rand() - 0.5) * 1500, z = (rand() - 0.5) * 760;
+  for (let px = 1225; px <= 1362; px += 14) if (Math.abs(px - 1292) > 36) tree('conifer', wx(px), wz(372), 0.9, true, 0.8);
+  // Greatly trimmed distant countryside trees (fog hides far edges anyway)
+  for (let i = 0; i < 120; i++) {
+    const x = (rand() - 0.5) * 1450, z = (rand() - 0.5) * 740;
     if (inside([x, z], boundary) || Math.abs(z - wz(528 - (x > 200 ? 15 : 0))) < 14) continue;
-    for (let k = 0; k < 4; k++) tree(rand() < 0.5 ? 'eucB' : 'round', x + rand() * 14 - 7, z + rand() * 8 - 4, 0.9, false, 4);
+    for (let k = 0; k < 2; k++) tree(rand() < 0.5 ? 'eucB' : 'round', x + rand() * 14 - 7, z + rand() * 8 - 4, 0.9, false, 4);
   }
+
+  // ---- snowy flower meadow, shrubs, benches, stepping stones, warm bollards & planar reflection pond ----
+  const garden = buildDirectorGarden(root, lawns, (x, z, m) => clear(x, z, m) && inside([x, z], boundary));
 
   const land = new THREE.Group();
   land.name = 'Surroundings';
@@ -317,12 +337,46 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
   const checkpoints: Campus['checkpoints'] = [];
 
   for (const c of chunks.values()) bake(c);
+  const treeTileEntries: { obj: THREE.Object3D; cx: number; cz: number }[] = [];
   for (const k of Object.keys(kinds) as (keyof typeof kinds)[]) {
     const g = new THREE.Group();
     g.name = `Trees_${k}`;
     plant(g, kinds[k], spots[k]);
+    for (const child of g.children) {
+      if (child instanceof THREE.InstancedMesh && child.boundingSphere) {
+        treeTileEntries.push({ obj: child, cx: child.boundingSphere.center.x, cz: child.boundingSphere.center.z });
+      }
+    }
     root.add(g);
   }
+  const chunkEntries: { obj: THREE.Object3D; cx: number; cz: number }[] = [];
+  for (const [key, c] of chunks.entries()) {
+    if (key === 'land') continue;
+    const parts = key.split(',');
+    const tx = Number(parts[0]), tz = Number(parts[1]);
+    if (!Number.isNaN(tx) && !Number.isNaN(tz)) {
+      chunkEntries.push({ obj: c, cx: (tx + 0.5) * 150, cz: (tz + 0.5) * 150 });
+    }
+  }
+  const snowBankEntries: { obj: THREE.Object3D; cx: number; cz: number }[] = [];
+  root.traverse(o => {
+    if (o.name === 'SnowBanks' && o instanceof THREE.InstancedMesh && o.boundingSphere) {
+      snowBankEntries.push({ obj: o, cx: o.boundingSphere.center.x, cz: o.boundingSphere.center.z });
+    }
+  });
+  let lastCullX = Infinity, lastCullZ = Infinity;
+  const updateVisibility = (fx: number, fz: number, range = 200) => {
+    // Only recompute visibility after moving > 8 m to avoid overhead every frame
+    if (Math.hypot(fx - lastCullX, fz - lastCullZ) < 8) return;
+    lastCullX = fx; lastCullZ = fz;
+    const chunkRange = range + 90;
+    for (const e of chunkEntries) e.obj.visible = Math.hypot(fx - e.cx, fz - e.cz) <= chunkRange;
+    const treeRange = range + 70;
+    for (const e of treeTileEntries) e.obj.visible = Math.hypot(fx - e.cx, fz - e.cz) <= treeRange;
+    for (const e of snowBankEntries) e.obj.visible = Math.hypot(fx - e.cx, fz - e.cz) <= range + 30;
+    const gardenDist = Math.hypot(fx - dirX, fz - dirZ);
+    garden.group.visible = gardenDist <= range + 120;
+  };
   scene.add(root);
 
   // ---- collisions ----
@@ -418,6 +472,7 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
   const campus: Campus = {
     boundary, blocks, roads, checkpoints, spawns, push, exportModel, heightAt, greens,
     setGrass: on => grass.traverse(o => { if (o instanceof THREE.LOD) o.visible = on; }),
+    updateVisibility,
     nav: buildNav([...roads, { name: 'track', width: 9, pts: TRACK_ROUTE.map(W), oneWay: true }], checkpoints.map(c => [c.x, c.z] as Pt)),
     blocked: (x, z, m) => isBuilt(x, z, m),
   };

@@ -10,7 +10,7 @@ import {
   buildShippingContainer, buildSnowman, buildStoneLantern, buildTeaHouse, buildTorii,
   buildWarehouse, buildWell, lightPool,
 } from './assets';
-import { buildCampus, type Campus } from './campus';
+import type { Campus } from './campus';
 
 export interface MapDef {
   id: number;
@@ -150,9 +150,17 @@ function snowBanks(points: [number, number][], parent: THREE.Group, detail = 2) 
   parent.add(mesh);
 }
 
+export async function buildMapAsync(mapId: number, scene: THREE.Scene): Promise<BuiltMap> {
+  const def = MAP_DEFS[mapId] ?? MAP_DEFS[0]!;
+  if (mapId === 5) {
+    const { buildCampus } = await import('./campus');
+    return buildCampus(def, scene);
+  }
+  return buildMap(mapId, scene);
+}
+
 export function buildMap(mapId: number, scene: THREE.Scene): BuiltMap {
   const def = MAP_DEFS[mapId] ?? MAP_DEFS[0]!;
-  if (mapId === 5) return buildCampus(def, scene);
   const r = def.radius;
   const group = new THREE.Group();
   const landmarks: CircleArea[] = [];

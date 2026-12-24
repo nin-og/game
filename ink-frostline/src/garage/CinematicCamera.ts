@@ -30,7 +30,11 @@ export class CinematicCamera {
   private targetZoom = 1;
   private revealTimer = 0;
   private userIdle = 0;
+  private autoCycleTimer = 0;
+  private autoCycleIdx = 0;
+  private readonly cycleOrder: CameraPreset[] = ['hero', 'side', 'rear', 'detail', 'top', 'wheel'];
   public autoRotate = true;
+  public autoCycle = true;
 
   constructor() {
     this.camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.15, 160);
@@ -72,7 +76,20 @@ export class CinematicCamera {
 
   update(dt: number) {
     this.userIdle += dt;
-    const speed = this.revealTimer > 0 ? 1.55 : 4.8;
+    // Automatically glide to a new camera angle every ~5.5s when viewing cars (pauses during user interaction)
+    if (this.autoCycle && this.userIdle > 5.5 && this.revealTimer <= 0) {
+      this.autoCycleTimer += dt;
+      if (this.autoCycleTimer >= 5.2) {
+        this.autoCycleTimer = 0;
+        this.autoCycleIdx = (this.autoCycleIdx + 1) % this.cycleOrder.length;
+        const p = PRESETS[this.cycleOrder[this.autoCycleIdx]!];
+        this.targetPos.set(...p.pos);
+        this.targetLook.set(...p.look);
+        this.targetFov = p.fov;
+        this.targetZoom = 1;
+      }
+    }
+    const speed = this.revealTimer > 0 ? 1.55 : 3.2;
     if (this.revealTimer > 0) this.revealTimer = Math.max(0, this.revealTimer - dt);
 
     const k = Math.min(1, dt * speed);

@@ -55,6 +55,7 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
   let wheelSpin = false;
   let spinAngle = 0;
   let dragPause = 0;
+  let rotVel = 0;
   let elapsed = 0;
   let lightFade = 1;
 
@@ -112,6 +113,10 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
         lightFade = Math.min(1, lightFade + dt * 1.8);
         lights.setPresentationDim(lightFade);
       }
+      if (Math.abs(rotVel) > 0.0001) {
+        platform.turntable.rotation.y += rotVel;
+        rotVel *= Math.exp(-dt * 5.2); // smooth inertia damping after user spins the turntable
+      }
       if (dragPause > 0) dragPause -= dt;
       else if (camCtrl.autoRotate) platform.turntable.rotation.y += dt * 0.22;
       if (wheelSpin && presented) {
@@ -127,7 +132,8 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
     },
     rotateBy(deltaYaw: number) {
       platform.turntable.rotation.y += deltaYaw;
-      dragPause = 2.6;
+      rotVel = deltaYaw * 0.65;
+      dragPause = 3.2;
     },
     selectShowroomCar(showroomId: number) {
       return loadVehicle(showroomId);
