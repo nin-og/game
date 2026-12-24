@@ -532,7 +532,9 @@ kbd {
 .cyber-bg.hidden { opacity: 0; pointer-events: none; }
 .cyber-layer { position: absolute; inset: -4%; will-change: transform; }
 .cyber-img {
-  background: url('./bg-cyberpunk.jpg') center/cover no-repeat;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
   transform: translate3d(0, 0, 0) scale(1.06);
   transition: transform .18s ease-out;
   filter: saturate(1.12) brightness(.92);
