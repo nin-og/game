@@ -1019,7 +1019,7 @@ export function bootGame() {
   $('btn-menu-settings').onclick = () => { pausedFrom = 'menu'; setScreen('pause'); };
 
   // Zero-database review modal (replace YOUR_EMAIL_HERE with your real email to receive reviews via FormSubmit)
-  const REVIEW_EMAIL = 'YOUR_EMAIL_HERE';
+  const REVIEW_EMAIL = 'nitinmishra.professional@gmail.com';
   let reviewRating = 5;
   const reviewScreen = document.getElementById('scr-review');
   const reviewStatus = document.getElementById('review-status');
@@ -1046,13 +1046,6 @@ export function bootGame() {
     const name = (document.getElementById('review-name') as HTMLInputElement).value.trim() || 'Anonymous';
     const message = (document.getElementById('review-text') as HTMLTextAreaElement).value.trim();
     if (!message) return;
-    if (REVIEW_EMAIL === 'YOUR_EMAIL_HERE') {
-      if (reviewStatus) {
-        reviewStatus.classList.add('err');
-        reviewStatus.textContent = 'Set your email in REVIEW_EMAIL (src/game.ts) to enable email delivery.';
-      }
-      return;
-    }
     if (reviewSendBtn) reviewSendBtn.disabled = true;
     if (reviewStatus) { reviewStatus.classList.remove('err'); reviewStatus.textContent = 'Sending...'; }
     try {
