@@ -1,0 +1,425 @@
+// Assembles the IIIT Una campus map at 1 unit = 1 metre.
+import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { bake, type BuiltMap, type CircleArea, type MapDef } from '../maps';
+import { BOUNDARY, CHECKPOINTS, COURTS, CRICKET, FLAG, LAYOUT, M_PER_PX, PARKING, ROADS, SITES, TRACK, TRACK_ROUTE, W, wx, wz, type Pt, type Site } from './data';
+import { buildNav, finishRoads, inside, nearestOnPath, resample } from './geom';
+import { buildGround } from './ground';
+import { box, group, M, mesh, sign, snowCap } from './kit';
+import { build, frame, solids } from './place';
+import { PALETTE } from '../materials';
+import { buildLantern, lightPool } from '../assets';
+import { house } from './buildings';
+import { court } from './sports';
+import { athletics, cricket } from './grounds';
+import { heightAt } from './terrain';
+import { plant, rand, treeKinds, type Placement } from './nature';
+import { parkedCar, wallRun } from './props';
+import { surroundings } from './surroundings';
+
+/** Turned rectangle that cars cannot enter. `a` is its angle on the ground plane. */
+export interface Block { x: number; z: number; hw: number; hd: number; a: number; }
+export interface Campus {
+  boundary: Pt[];
+  blocks: Block[];
+  roads: ReturnType<typeof finishRoads>;
+  nav: ReturnType<typeof buildNav>;
+  checkpoints: { name: string; x: number; z: number; marker: THREE.Group }[];
+  spawns: { x: number; z: number; angle: number }[];
+  /** Keeps a circle inside the wall and out of buildings. Returns true if it was touching something. */
+  push(o: { x: number; z: number }, radius: number): boolean;
+  blocked(x: number, z: number, margin: number): boolean;
+  exportModel(): THREE.Object3D;
+  /** Ground height under a point; only the cricket ground is below zero. */
+  heightAt(x: number, z: number): number;
+  /** The grass fields, for the minimap. */
+  greens: Pt[][];
+  /** Turns the grass blades off for slower devices. */
+  setGrass(on: boolean): void;
+}
+
+function distToTrack(x: number, z: number) {
+  const [cx, cz] = W(TRACK.at), a = TRACK.turn * Math.PI / 180;
+  const lx = (x - cx) * Math.cos(a) + (z - cz) * Math.sin(a), lz = -(x - cx) * Math.sin(a) + (z - cz) * Math.cos(a);
+  const half = (TRACK.length - TRACK.width) / 2;
+  return Math.hypot(lx, Math.max(0, Math.abs(lz) - half)) - TRACK.width / 2;
+}
+const local = (b: Block, x: number, z: number) => {
+  const c = Math.cos(b.a), s = Math.sin(b.a);
+  return [(x - b.x) * c + (z - b.z) * s, -(x - b.x) * s + (z - b.z) * c] as const;
+};
+
+export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
+  const root = new THREE.Group();
+  root.name = 'IIIT_Una_Campus';
+  const landmarks: CircleArea[] = [];
+  const blocks: Block[] = [];
+  const roads = finishRoads(ROADS, W);
+  const boundary = BOUNDARY.map(W);
+  const chunks = new Map<string, THREE.Group>();
+  /** A group placed on the ground, kept in a map tile so that each tile merges into few draw calls. */
+  const at = (x: number, z: number, ry = 0, name = '') => {
+    const key = `${Math.floor(x / 150)},${Math.floor(z / 150)}`;
+    let c = chunks.get(key);
+    if (!c) { c = new THREE.Group(); c.name = `tile_${key}`; chunks.set(key, c); root.add(c); }
+    return group(c, x, z, ry, name);
+  };
+  const block = (x: number, z: number, w: number, d: number, a = 0) => blocks.push({ x, z, hw: w / 2, hd: d / 2, a });
+  const site = (s: Site, solid = true) => {
+    const [x, z] = W(s.at), w = s.size[0] * M_PER_PX, d = s.size[1] * M_PER_PX, a = s.turn * Math.PI / 180;
+    if (solid) block(x, z, w, d, a);
+    return { g: at(x, z, -a, s.id), w, d };
+  };
+
+  const lawns: Pt[][] = [
+    [[1040, 150], [1530, 150], [1540, 300], [1500, 390], [1400, 418], [1220, 432], [1045, 396], [1095, 290]],
+    [[840, 195], [1075, 150], [1085, 290], [1040, 385], [905, 310]],
+    [[600, 90], [875, 90], [875, 188], [600, 190]],
+  ].map(poly => (poly as Pt[]).map(W));
+  const ground = buildGround(roads, lawns);
+  root.add(ground.mesh);
+
+  // ---- buildings: the campus's own models, placed by its layout ----
+  for (const name of Object.keys(LAYOUT)) {
+    const { l, model, offset } = frame(name);
+    const x = wx(l.at[0]), z = wz(l.at[1]);
+    build(at(x, z, l.ry, name), name);
+    for (const [x0, x1, z0, z1] of solids(model)) {
+      const [ox, oz] = offset((x0 + x1) / 2, (z0 + z1) / 2);
+      block(x + ox, z + oz, (x1 - x0) * frame(name).k.x, (z1 - z0) * frame(name).k.z, -l.ry);
+    }
+  }
+  const stand = (name: string, x: number, z: number) => { const f = frame(name), [ox, oz] = f.offset(x, z); return [wx(f.l.at[0]) + ox, wz(f.l.at[1]) + oz] as const; };
+  /** A name board on two posts beside an entrance, turned to face the same way. */
+  const board = (name: string, x: number, z: number, lines: string[], w: number) => {
+    const [px, pz] = stand(name, x, z), g = at(px, pz, frame(name).l.ry);
+    for (const e of [-1, 1]) box(g, 0.2, 2.4, 0.2, M.pole, e * (w / 2 - 0.3), 1.2, 0);
+    for (const ry of [0, Math.PI]) sign(g, lines, w, 1.3, 0, 2.6, ry ? -0.07 : 0.07, ry);
+    snowCap(g, w + 0.2, 0.3, 0, 3.27, 0);
+    landmarks.push({ x: px, z: pz, r: 0.6 });
+  };
+  board('AdminBlock', 0.36, 0.34, ['प्रशासनिक भवन', 'ADMINISTRATIVE BLOCK'], 7);
+  board('Hostel_Bipasha', 0.24, 0.45, ['BIPASHA HOSTEL'], 6);
+  board('Hostel_Iravati', 0.24, 0.45, ['IRAVATI HOSTEL'], 6);
+  board('Hostel_Kalindi', 0.26, 0.45, ['KALINDI HOSTEL'], 6);
+  // the academic block is entered from the east
+  { const [px, pz] = stand('AcademicBlock', 0.76, 0.3), g = at(px, pz, frame('AcademicBlock').l.ry + Math.PI / 2);
+    for (const e of [-1, 1]) box(g, 0.2, 2.4, 0.2, M.pole, e * 2.7, 1.2, 0);
+    for (const ry of [0, Math.PI]) sign(g, ['ACADEMIC BLOCK'], 6, 1.3, 0, 2.6, ry ? -0.07 : 0.07, ry);
+    landmarks.push({ x: px, z: pz, r: 0.6 }); }
+
+  { const s = site(SITES.sportsHouse); house(s.g, s.w, s.d * 0.6, 'SPORTS HOUSE', M.tile); }
+  { const s = site(SITES.director); house(s.g, s.w * 0.8, s.d * 0.6, "DIRECTOR'S RESIDENCE", M.tile, 2);
+    // compound wall with its gate on the east side
+    const [cx, cz] = W(SITES.director.at), hw = 14, hd = 13;
+    const run = (a: Pt, b: Pt) => { wallRun(at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2).parent!, ...a, ...b); };
+    run([cx - hw, cz - hd], [cx + hw, cz - hd]); run([cx - hw, cz + hd], [cx + hw, cz + hd]);
+    run([cx + hw, cz - hd], [cx + hw, cz - 4]); run([cx + hw, cz + 4], [cx + hw, cz + hd]);
+    for (const e of [-1, 1]) { block(cx, cz + e * hd, hw * 2, 0.5); block(cx + hw, cz + e * 8.5, 0.5, 9); } }
+  { const s = site(SITES.guestHouse, false); house(s.g, s.w, s.d * 0.7, 'GUEST HOUSE', M.greenRoof, 2); }
+
+  // chimney smoke and lamplight at the doors
+  const smoke: THREE.Vector3[] = [];
+  { const [px, pz] = stand('Canteen', -0.044, -0.057); smoke.push(new THREE.Vector3(px, 0.25 * frame('Canteen').k.y + 0.4, pz)); }
+  for (const [name, x, z] of [['AdminBlock', 0, 0.5], ['AcademicBlock', 0.85, 0], ['Hostel_Bipasha', 0, 0.56], ['Hostel_Iravati', 0, 0.56], ['Hostel_Kalindi', 0, 0.56], ['Canteen', 0.2, 0]] as const) {
+    const [px, pz] = stand(name, x, z);
+    lightPool(PALETTE.POOL_WARM, 18, px, pz, at(0, 0));
+  }
+
+  // ---- sports ----
+  for (const c of COURTS) { const s = site(c, false); court(s.g, c.kind, s.w, s.d); }
+  const grass = new THREE.Group();
+  grass.name = 'PlayingFields';
+  root.add(grass);
+  const greens: Pt[][] = [];
+  { const [x, z] = W(TRACK.at);
+    const field = athletics(grass, at(x, z, -TRACK.turn * Math.PI / 180, 'AthleticsTrack'));
+    greens.push(field.outline);
+    for (const [lx, lz] of field.lights) lightPool(PALETTE.POOL_FLOOD, 80, lx, lz, at(0, 0)); }
+  { const poly = CRICKET.map(W);
+    const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length, cz = poly.reduce((a, p) => a + p[1], 0) / poly.length;
+    const field = cricket(grass, at(cx, cz, 0, 'CricketGround'), cx, cz);
+    greens.push(poly);
+    for (const [lx, lz] of field.lights) {
+      const pool = new THREE.Group();
+      pool.position.y = heightAt(lx, lz);
+      at(0, 0).add(pool);
+      lightPool(PALETTE.POOL_FLOOD, 52, lx, lz, pool);
+    } }
+
+  // ---- entrance and forecourt (the gate and roundabout are models) ----
+  const [gx] = W([1301, 522]), gz = wz(522);
+  for (const [x, z] of [[-0.057, -0.257], [0.057, -0.107], [0.068, -0.187]] as const) { // the gate's barricades
+    const [px, pz] = stand('MainGate', x, z);
+    landmarks.push({ x: px, z: pz, r: 1 });
+  }
+  landmarks.push({ x: wx(FLAG[0]), z: wz(FLAG[1]), r: 7.4 });
+
+  // ---- wall ----
+  const wall = (a: Pt, b: Pt) => wallRun(at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2).parent!, ...a, ...b);
+  for (let i = 0; i < boundary.length - 1; i++) wall(boundary[i]!, boundary[i + 1]!);
+  // join the boundary to the gate model's own side walls
+  { const [lx, lz] = stand('MainGate', -0.28, -0.008), [rx, rz] = stand('MainGate', 0.28, -0.008);
+    wall([wx(1342), wz(516)], [rx, rz]);
+    wall([lx, lz], [wx(1262), wz(516)]); }
+
+  // ---- parking ----
+  const paints = ['#e8e8e6', '#9aa0a8', '#2c2e33', '#a9302a', '#27457a'].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.5 }));
+  for (const p of PARKING) {
+    const [x, z] = W(p.at), w = p.size[0] * M_PER_PX, d = p.size[1] * M_PER_PX;
+    for (let col = 0; col < 2; col++) for (let k = 0; k < Math.floor(d / 3.4); k++) {
+      if (rand() < 0.25) continue;
+      const cx = x - w / 4 + col * w / 2, cz = z - d / 2 + 2 + k * 3.4;
+      parkedCar(at(cx, cz, col ? 0 : Math.PI), paints[Math.floor(rand() * paints.length)]!);
+      block(cx, cz, 4.2, 2);
+    }
+  }
+
+  // ---- snow banks: ploughed snow along both verges, left open at junctions (visual only, like the village) ----
+  const banks = new Map<string, THREE.Matrix4[]>();
+  const dummy = new THREE.Object3D();
+  for (const r of roads) {
+    const pts = resample(r.pts, 1.1);
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1]!, [bx, bz] = pts[i]!, len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.2) continue;
+      for (const e of [-1, 1]) {
+        const off = r.width / 2 + 0.45;
+        const x = (ax + bx) / 2 - (e * (bz - az) / len) * off, z = (az + bz) / 2 + (e * (bx - ax) / len) * off;
+        if (roads.some(o => nearestOnPath([x, z], o.pts).d < o.width / 2 + 0.25)) continue;
+        if (distToTrack(x, z) < 0.8 || inside([x, z], CRICKET.map(W))) continue; // none on the playing fields
+        if (Math.hypot((x - wx(1295)) / 18, (z - wz(452)) / 12) < 1) continue;
+        if (z > wz(486) && Math.abs(x - wx(1300)) < 17) continue; // keep the gate apron clear
+        dummy.position.set(x + rand() * 0.3 - 0.15, heightAt(x, z), z + rand() * 0.3 - 0.15);
+        dummy.scale.set(0.6 + rand() * 0.35, 0.14 + rand() * 0.2, 0.5 + rand() * 0.3);
+        dummy.rotation.set(0, -Math.atan2(bz - az, bx - ax), 0);
+        dummy.updateMatrix();
+        const key = `${Math.floor(x / 150)},${Math.floor(z / 150)}`;
+        if (!banks.has(key)) banks.set(key, []);
+        banks.get(key)!.push(dummy.matrix.clone());
+      }
+    }
+  }
+  const lump = new THREE.IcosahedronGeometry(1, 1);
+  for (const list of banks.values()) {
+    const im = new THREE.InstancedMesh(lump, PALETTE.SNOW_SOFT, list.length);
+    list.forEach((m, k) => im.setMatrixAt(k, m));
+    im.receiveShadow = true;
+    im.name = 'SnowBanks';
+    im.computeBoundingSphere();
+    root.add(im);
+  }
+
+  // ---- ice patches on a few corners, slippery like the village's ----
+  const icePatches: CircleArea[] = [[1145, 431, 6], [1555, 300, 5], [800, 195, 5.5], [538, 284, 5], [240, 450, 5]].map(([px, py, r]) => {
+    const near = nearestOnPath([wx(px!), wz(py!)], roads.find(o => o.name === (px! < 790 && px! > 500 ? 'courtsLink' : px === 800 ? 'middle' : 'main'))!.pts);
+    const m = mesh(at(near.x, near.z), new THREE.CircleGeometry(r!, 40), PALETTE.ICE_PATCH, 0, 0.06, 0);
+    m.rotation.x = -Math.PI / 2;
+    return { x: near.x, z: near.z, r: r! };
+  });
+
+  // ---- street lamps and hostel name boards ----
+  const onRoad = (x: number, z: number, m: number) => roads.some(r => nearestOnPath([x, z], r.pts).d < r.width / 2 + m);
+  const isBuilt = (x: number, z: number, m: number) => blocks.some(b => { const [lx, lz] = local(b, x, z); return Math.abs(lx) < b.hw + m && Math.abs(lz) < b.hd + m; });
+  const courtBlocks: Block[] = [...COURTS, ...PARKING].map(s => ({ x: wx(s.at[0]), z: wz(s.at[1]), hw: s.size[0] * M_PER_PX / 2, hd: s.size[1] * M_PER_PX / 2, a: s.turn * Math.PI / 180 }));
+  const cricketPoly = CRICKET.map(W);
+  const clear = (x: number, z: number, m: number) =>
+    !onRoad(x, z, m) && !isBuilt(x, z, m + 2) && !courtBlocks.some(b => { const [lx, lz] = local(b, x, z); return Math.abs(lx) < b.hw + m + 1 && Math.abs(lz) < b.hd + m + 1; })
+    && distToTrack(x, z) > m + 1 && !inside([x, z], cricketPoly) && Math.hypot(x - wx(FLAG[0]), z - wz(FLAG[1])) > 18
+    && !(Math.abs(x - gx) < 34 && z > wz(455));
+  for (const r of roads) {
+    if (r.width < 8 || r.name === 'gate') continue;
+    const pts = resample(r.pts, 1);
+    for (let i = 20; i < pts.length - 2; i += 34) {
+      const [ax, az] = pts[i]!, [bx, bz] = pts[i + 1]!, l = Math.hypot(bx - ax, bz - az) || 1;
+      const nx = -(bz - az) / l, nz = (bx - ax) / l, x = ax + nx * (r.width / 2 + 1.6), z = az + nz * (r.width / 2 + 1.6);
+      if (onRoad(x, z, 0.8) || isBuilt(x, z, 1) || !inside([x, z], boundary)) continue;
+      // the warm lanterns of the other maps, a little taller for the wider roads
+      const lantern = buildLantern(false);
+      lantern.scale.setScalar(1.45);
+      lantern.position.y = heightAt(x, z);
+      at(x, z, -Math.atan2(-nz, -nx)).add(lantern);
+      landmarks.push({ x, z, r: 0.35 });
+    }
+  }
+
+  // ---- planting ----
+  const kinds = treeKinds();
+  const spots: Record<keyof typeof kinds, Placement[]> = { eucA: [], eucB: [], round: [], conifer: [], young: [], palm: [] };
+  const taken = new Set<string>();
+  const tree = (kind: keyof typeof kinds, x: number, z: number, s = 1, solid = true, margin = 2) => {
+    const key = `${Math.round(x / 2.5)},${Math.round(z / 2.5)}`;
+    if (taken.has(key) || !clear(x, z, margin)) return;
+    taken.add(key);
+    spots[kind].push({ x, z, s: s * (0.85 + rand() * 0.3), ry: rand() * 7 });
+    if (solid && inside([x, z], boundary)) landmarks.push({ x, z, r: kinds[kind].trunk * s });
+  };
+  /** Scatters trees through an area given in image pixels. */
+  const grove = (poly: Pt[], count: number, mix: (keyof typeof kinds)[], s = 1, margin = 3) => {
+    const w = poly.map(W), xs = w.map(p => p[0]), zs = w.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    for (let i = 0; i < count; i++) {
+      const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0);
+      if (inside([x, z], w)) tree(mix[Math.floor(rand() * mix.length)]!, x, z, s, true, margin);
+    }
+  };
+  grove([[8, 190], [112, 62], [480, 30], [580, 80], [580, 180], [400, 215], [320, 300], [230, 430], [120, 620], [8, 700]], 2300, ['eucB', 'round', 'round', 'round'], 0.8, 4); // scrub forest
+  grove([[1345, 466], [1420, 455], [1500, 424], [1556, 362], [1530, 420], [1430, 470], [1345, 500]], 90, ['eucA', 'eucB'], 1, 2.5); // grove beside the gate
+  grove([[1080, 548], [1076, 505], [1100, 465], [1262, 470], [1262, 516]], 130, ['eucA', 'eucB'], 1, 2.5);
+  grove([[1275, 140], [1500, 130], [1520, 260], [1300, 250]], 160, ['young', 'round', 'conifer'], 0.8, 5); // scrub east of the academic block
+  for (let px = 846; px < 945; px += 13) for (let py = 206; py < 285; py += 11) tree('conifer', wx(px - (py - 206) * 0.35), wz(py), 1.15); // planted rows
+  // tall trees just inside and just outside the wall
+  boundary.concat([boundary[0]!]).forEach((b, i, all) => {
+    if (!i || (i === all.length - 1)) return;
+    const a = all[i - 1]!, len = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / len, nz = (b[0] - a[0]) / len;
+    for (let d = 3; d < len; d += 5.5) for (const off of [-5, 3.5]) {
+      if (rand() < 0.3) continue;
+      const x = a[0] + (b[0] - a[0]) * d / len + nx * off + rand() * 2, z = a[1] + (b[1] - a[1]) * d / len + nz * off + rand() * 2;
+      tree(rand() < 0.6 ? 'eucA' : 'eucB', x, z, 1, true, 3);
+    }
+  });
+  // young trees and shrubs lining the main roads, palms at the entrance
+  for (const r of roads) {
+    if (r.width < 7 || r.name === 'forecourt' || r.name === 'gate') continue;
+    const pts = resample(r.pts, 1);
+    for (let i = 4; i < pts.length - 2; i += 3) {
+      const [ax, az] = pts[i]!, [bx, bz] = pts[i + 1]!, l = Math.hypot(bx - ax, bz - az) || 1;
+      for (const e of [-1, 1]) {
+        const nx = e * -(bz - az) / l, nz = e * (bx - ax) / l;
+        if (i % 12 === 4) tree(r.name === 'main' && Math.abs(ax - gx) < 90 ? 'palm' : 'young', ax + nx * (r.width / 2 + 3.6), az + nz * (r.width / 2 + 3.6), 1, true, 2.4);
+        const hx = ax + nx * (r.width / 2 + 1.3), hz = az + nz * (r.width / 2 + 1.3);
+        if (r.name === 'main' && Math.abs(ax - gx) < 120 && clear(hx, hz, 0.4) && inside([hx, hz], boundary)) {
+          const bush = at(hx, hz);
+          mesh(bush, new THREE.IcosahedronGeometry(0.72, 1), M.shrub, 0, 0.42, 0).scale.set(1.3, 0.75, 1);
+          mesh(bush, new THREE.IcosahedronGeometry(0.62, 1), M.snow, 0, 0.72, 0).scale.set(1.35, 0.5, 1.05);
+        }
+      }
+    }
+  }
+  for (const e of [-1, 1]) for (let i = 0; i < 4; i++) tree('palm', gx + e * (14 + i * 0.5), wz(488 - i * 12), 1.1, true, 1);
+  for (let px = 1225; px <= 1362; px += 10) if (Math.abs(px - 1292) > 36) tree('conifer', wx(px), wz(372), 0.9, true, 0.6);
+  // countryside
+  for (let i = 0; i < 900; i++) {
+    const x = (rand() - 0.5) * 1500, z = (rand() - 0.5) * 760;
+    if (inside([x, z], boundary) || Math.abs(z - wz(528 - (x > 200 ? 15 : 0))) < 14) continue;
+    for (let k = 0; k < 4; k++) tree(rand() < 0.5 ? 'eucB' : 'round', x + rand() * 14 - 7, z + rand() * 8 - 4, 0.9, false, 4);
+  }
+
+  const land = new THREE.Group();
+  land.name = 'Surroundings';
+  root.add(land);
+  chunks.set('land', land);
+  surroundings(land);
+  sign(at(wx(1330), wz(540)), ['IIIT UNA  →  SALOH'], 6, 1.2, 0, 3, 0, 0, '#1f6b3a', '#ffffff');
+  box(at(wx(1330), wz(540)), 0.2, 2.6, 0.2, M.pole, 0, 1.3, 0);
+
+  // ---- checkpoints disabled: campus plays as a normal 6-player trail combat arena ----
+  const checkpoints: Campus['checkpoints'] = [];
+
+  for (const c of chunks.values()) bake(c);
+  for (const k of Object.keys(kinds) as (keyof typeof kinds)[]) {
+    const g = new THREE.Group();
+    g.name = `Trees_${k}`;
+    plant(g, kinds[k], spots[k]);
+    root.add(g);
+  }
+  scene.add(root);
+
+  // ---- collisions ----
+  const cell = new Map<string, CircleArea[]>();
+  for (const l of landmarks) {
+    const key = `${Math.floor(l.x / 24)},${Math.floor(l.z / 24)}`;
+    if (!cell.has(key)) cell.set(key, []);
+    cell.get(key)!.push(l);
+  }
+  const push = (o: { x: number; z: number }, radius: number) => {
+    let hit = false;
+    for (const b of blocks) {
+      if (Math.abs(o.x - b.x) > b.hw + b.hd + radius || Math.abs(o.z - b.z) > b.hw + b.hd + radius) continue;
+      const [lx, lz] = local(b, o.x, o.z), ox = b.hw + radius - Math.abs(lx), oz = b.hd + radius - Math.abs(lz);
+      if (ox <= 0 || oz <= 0) continue;
+      const dx = ox < oz ? Math.sign(lx || 1) * ox : 0, dz = ox < oz ? 0 : Math.sign(lz || 1) * oz;
+      o.x += dx * Math.cos(b.a) - dz * Math.sin(b.a);
+      o.z += dx * Math.sin(b.a) + dz * Math.cos(b.a);
+      hit = true;
+    }
+    const ix = Math.floor(o.x / 24), iz = Math.floor(o.z / 24);
+    for (let i = ix - 1; i <= ix + 1; i++) for (let k = iz - 1; k <= iz + 1; k++) for (const l of cell.get(`${i},${k}`) ?? []) {
+      const dx = o.x - l.x, dz = o.z - l.z, d = Math.hypot(dx, dz), min = l.r + radius;
+      if (d < min && d > 0.001) { o.x = l.x + dx / d * min; o.z = l.z + dz / d * min; hit = true; }
+    }
+    if (!inside([o.x, o.z], boundary) || nearestOnPath([o.x, o.z], [...boundary, boundary[0]!]).d < radius) {
+      const n = nearestOnPath([o.x, o.z], [...boundary, boundary[0]!]);
+      const sgn = inside([o.x, o.z], boundary) ? 1 : -1, d = n.d || 1;
+      o.x = n.x + sgn * (o.x - n.x) / d * radius;
+      o.z = n.z + sgn * (o.z - n.z) / d * radius;
+      hit = true;
+    }
+    return hit;
+  };
+
+  // Six fair, well-spaced starting points on wide open campus roads (201-232 m to nearest rival).
+  const FAIR_STARTS: { from: Pt; toward: Pt }[] = [
+    { from: [1215, 443], toward: [1130, 428] }, // P1: Main Gate Road (faces west toward Garden Road)
+    { from: [1250, 118], toward: [1180, 119] }, // P2: Academic Block North (faces west along middle road)
+    { from: [1572, 255], toward: [1538, 335] }, // P3: Kalindi East Road (faces south toward East Bend)
+    { from: [712, 197],  toward: [780, 200] },  // P4: Hostel Row (faces east along middle road)
+    { from: [345, 285],  toward: [400, 232] },  // P5: West Courts (faces northeast along main road)
+    { from: [150, 600],  toward: [205, 500] },  // P6: SW Track / Director End (faces northeast along main road)
+  ];
+  const spawns: Campus['spawns'] = FAIR_STARTS.map(({ from, toward }) => {
+    const [fx, fz] = W(from), [tx, tz] = W(toward);
+    return { x: fx, z: fz, angle: Math.atan2(tz - fz, tx - fx) };
+  });
+
+  /** Static copy for other engines: plain materials, one object per tree, no race markers. */
+  const exportModel = () => {
+    const copy = new THREE.Group();
+    copy.name = root.name;
+    root.updateMatrixWorld(true);
+    const swapped = ground.exportMaterial();
+    root.traverse(o => {
+      // flat glows are lighting effects, not geometry
+      if (!(o instanceof THREE.Mesh) || o.material instanceof THREE.MeshBasicMaterial || o.name === 'Grass') return;
+      if (o instanceof THREE.InstancedMesh) {
+        const g = new THREE.Group();
+        g.name = o.name || o.parent!.name;
+        const m = new THREE.Matrix4();
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, m);
+          const one = new THREE.Mesh(o.geometry, o.material);
+          m.decompose(one.position, one.quaternion, one.scale);
+          g.add(one);
+        }
+        copy.add(g);
+      } else {
+        const one = new THREE.Mesh(o.geometry, o.name === 'Ground' ? swapped : o.material);
+        o.matrixWorld.decompose(one.position, one.quaternion, one.scale);
+        one.name = o.name || o.parent!.name;
+        copy.add(one);
+      }
+    });
+    // share repeated corners, which roughly halves the file
+    const welded = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+    copy.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (!welded.has(o.geometry)) welded.set(o.geometry, mergeVertices(o.geometry));
+      o.geometry = welded.get(o.geometry)!;
+    });
+    // photographic surfaces compress far better as JPEG; cut-outs keep PNG for their transparency
+    copy.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const m = o.material as THREE.MeshStandardMaterial;
+      for (const t of [m.map, m.normalMap, m.roughnessMap, m.emissiveMap]) if (t && !m.transparent && !m.alphaTest) t.userData['mimeType'] = 'image/jpeg';
+    });
+    return copy;
+  };
+
+  const campus: Campus = {
+    boundary, blocks, roads, checkpoints, spawns, push, exportModel, heightAt, greens,
+    setGrass: on => grass.traverse(o => { if (o instanceof THREE.LOD) o.visible = on; }),
+    nav: buildNav([...roads, { name: 'track', width: 9, pts: TRACK_ROUTE.map(W), oneWay: true }], checkpoints.map(c => [c.x, c.z] as Pt)),
+    blocked: (x, z, m) => isBuilt(x, z, m),
+  };
+  return { group: root, def, landmarks, icePatches, smoke, checkpoints: [], steam: [], campus };
+}

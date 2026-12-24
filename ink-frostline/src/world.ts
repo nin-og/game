@@ -19,6 +19,8 @@ export const ATMOSPHERES: Atmosphere[] = [
   { top: '#070c1e', horizon: '#46405e', fog: '#2b2c44', sun: '#b4c6ff', sunPower: 2.2, hemiSky: '#90a6e8', hemiGround: '#5a4650', hemiPower: 2.4, mountain: '#20283c', exposure: 1.35, stars: 0.85 },
   // Festival twilight: indigo sky melting into a warm plum horizon with lantern-lit snow
   { top: '#0b1026', horizon: '#82465c', fog: '#2f2438', sun: '#ffb48c', sunPower: 2.0, hemiSky: '#9388d6', hemiGround: '#6d3d40', hemiPower: 1.95, mountain: '#251c36', exposure: 1.3, stars: 0.95 },
+  // IIIT Una Campus: crisp Himalayan winter dusk with warm lamp contrast and long sightlines
+  { top: '#081228', horizon: '#304970', fog: '#1f304d', sun: '#c7dcff', sunPower: 1.65, hemiSky: '#8faee0', hemiGround: '#4a4756', hemiPower: 1.35, mountain: '#1a2740', exposure: 1.18, stars: 0.8 },
 ];
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.42, -0.45).normalize();
@@ -31,7 +33,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
   scene.fog = new THREE.Fog('#1b243c', 68, 310);
 
   const uniforms = { sunDir: { value: SUN_DIR }, top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, glow: { value: new THREE.Color() } };
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(650, 32, 16), new THREE.ShaderMaterial({
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1800, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms,
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec3 d;uniform vec3 sunDir,top,horizon,glow;void main(){
@@ -99,6 +101,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
   scene.add(stars);
 
   const mountains: THREE.MeshBasicMaterial[] = [];
+  const mountainMeshes: THREE.Mesh[] = [];
   for (const [rad, hmax] of [[360, 72], [460, 112]] as const) {
     const n = 160, pos: number[] = [], col: number[] = [], idx: number[] = [];
     for (let i = 0; i <= n; i++) {
@@ -117,8 +120,10 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false });
+    const mm = new THREE.Mesh(g, m);
     mountains.push(m);
-    scene.add(new THREE.Mesh(g, m));
+    mountainMeshes.push(mm);
+    scene.add(mm);
   }
 
   const hemi = new THREE.HemisphereLight();
@@ -183,7 +188,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
   composer.addPass(new OutputPass());
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  let env: THREE.WebGLRenderTarget | null = null;
+  const envCache = new Map<number, THREE.WebGLRenderTarget>();
   let time = 0, count = 1200;
 
   return {
@@ -193,8 +198,11 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
       uniforms.horizon.value.set(a.horizon);
       uniforms.glow.value.set(a.sun);
       (scene.fog as THREE.Fog).color.set(a.fog);
-      (scene.fog as THREE.Fog).near = id === 4 ? 95 : 68;
-      (scene.fog as THREE.Fog).far = id === 4 ? 430 : 310;
+      (scene.fog as THREE.Fog).near = id === 5 ? 240 : id === 4 ? 95 : 68;
+      (scene.fog as THREE.Fog).far = id === 5 ? 1250 : id === 4 ? 430 : 310;
+      const mScale = id === 5 ? 2.6 : 1.0;
+      const mHeight = id === 5 ? 1.5 : 1.0;
+      mountainMeshes.forEach(mm => mm.scale.set(mScale, mHeight, mScale));
       puffScale = id === 4 ? 1.65 : 1;
       sun.color.set(a.sun); sun.intensity = a.sunPower;
       hemi.color.set(a.hemiSky); hemi.groundColor.set(a.hemiGround); hemi.intensity = a.hemiPower;
@@ -204,10 +212,13 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
       waterUniforms.uSkyColor.value.set(a.top);
       waterUniforms.uHorizonColor.value.set(a.horizon);
       waterUniforms.uBioStrength.value = 0.0;
-      const probe = new THREE.Scene();
-      probe.add(sky.clone());
-      env?.dispose();
-      env = pmrem.fromScene(probe, 0, 1, 700);
+      let env = envCache.get(id);
+      if (!env) {
+        const probe = new THREE.Scene();
+        probe.add(sky.clone());
+        env = pmrem.fromScene(probe, 0, 1, 700);
+        envCache.set(id, env);
+      }
       scene.environment = env.texture;
       for (const p of puffs) { scene.remove(p.s); p.s.material.dispose(); }
       puffs.length = 0;

@@ -329,6 +329,7 @@ export const PALETTE = {
   LAMP_WARM: std({ color: '#221100', emissive: '#ffa64a', emissiveIntensity: 3.4 }),
   LAMP_RED: std({ color: '#220300', emissive: '#ff4434', emissiveIntensity: 3.4 }),
   POOL_WARM: pool('#ff9a3c', 0.58),
+  POOL_FLOOD: pool('#cfe0ff', 0),
   POOL_RED: pool('#ff4030', 0.60),
   POOL_GOLD: pool('#ffd264', 0.52),
   POOL_GREEN: pool('#44e07a', 0.34),

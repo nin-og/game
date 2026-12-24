@@ -4,12 +4,20 @@ export type CameraPreset = 'hero' | 'rear' | 'side' | 'top' | 'wheel' | 'detail'
 
 const PRESETS: Record<CameraPreset, { pos: [number, number, number]; look: [number, number, number]; fov: number }> = {
   hero:   { pos: [5.6, 1.95, 5.2],   look: [0.0, 0.72, 0.0], fov: 37 },
-  rear:   { pos: [-4.6, 1.85, -4.1], look: [0.0, 0.72, 0.0], fov: 38 },
-  side:   { pos: [0.0, 1.38, 6.95],  look: [0.0, 0.74, 0.0], fov: 33 },
-  top:    { pos: [0.5, 7.6, 2.8],    look: [0.0, 0.50, 0.0], fov: 40 },
-  wheel:  { pos: [2.45, 0.68, 2.65], look: [1.34, 0.62, 0.88], fov: 32 },
-  detail: { pos: [3.8, 1.12, 2.45],  look: [1.35, 0.68, 0.0], fov: 32 },
+  rear:   { pos: [-5.6, 2.05, -4.9], look: [0.0, 0.72, 0.0], fov: 38 },
+  side:   { pos: [0.0, 1.52, 7.6],   look: [0.0, 0.74, 0.0], fov: 34 },
+  top:    { pos: [0.5, 7.8, 3.0],    look: [0.0, 0.50, 0.0], fov: 40 },
+  wheel:  { pos: [2.75, 0.75, 2.95], look: [1.34, 0.62, 0.88], fov: 32 },
+  detail: { pos: [4.1, 1.18, 2.75],  look: [1.35, 0.68, 0.0], fov: 32 },
 };
+
+/** Wrap angle delta to [-PI, PI] for shortest-arc spherical orbit interpolation. */
+function shortestDelta(a: number, b: number): number {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
 
 export class CinematicCamera {
   readonly camera: THREE.PerspectiveCamera;
@@ -52,7 +60,7 @@ export class CinematicCamera {
   }
 
   zoom(delta: number) {
-    this.targetZoom = THREE.MathUtils.clamp(this.targetZoom + delta * 0.0011, 0.62, 1.5);
+    this.targetZoom = THREE.MathUtils.clamp(this.targetZoom + delta * 0.0011, 0.65, 1.5);
     this.revealTimer = 0;
     this.userIdle = 0;
   }
@@ -69,12 +77,26 @@ export class CinematicCamera {
 
     const k = Math.min(1, dt * speed);
     this.zoomScale += (this.targetZoom - this.zoomScale) * Math.min(1, dt * 6.0);
-    const goal = this.targetLook.clone().addScaledVector(
-      this.targetPos.clone().sub(this.targetLook),
-      this.zoomScale
-    );
-    this.curPos.lerp(goal, k);
     this.curLook.lerp(this.targetLook, k);
+
+    // Spherical orbit interpolation around the car so transitions (e.g. HERO -> REAR) NEVER clip inside the body.
+    const curOff = this.curPos.clone().sub(this.curLook);
+    const goalOff = this.targetPos.clone().sub(this.targetLook).multiplyScalar(this.zoomScale);
+
+    const curR = Math.max(3.6, Math.hypot(curOff.x, curOff.z));
+    const goalR = Math.max(3.6, Math.hypot(goalOff.x, goalOff.z));
+    const curYaw = Math.atan2(curOff.x, curOff.z);
+    const goalYaw = Math.atan2(goalOff.x, goalOff.z);
+
+    const r = curR + (goalR - curR) * k;
+    const yaw = curYaw + shortestDelta(curYaw, goalYaw) * k;
+    const y = this.curPos.y + (this.targetLook.y + goalOff.y - this.curPos.y) * k;
+
+    this.curPos.set(
+      this.curLook.x + Math.sin(yaw) * r,
+      Math.max(0.55, y),
+      this.curLook.z + Math.cos(yaw) * r
+    );
     this.camera.position.copy(this.curPos);
     this.camera.lookAt(this.curLook);
     if (Math.abs(this.camera.fov - this.targetFov) > 0.05) {

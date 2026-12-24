@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 
 interface Puff {
-  x: number; y: number; z: number;
+  x: number; y: number; z: number; floorY: number;
   vx: number; vy: number; vz: number;
   age: number; life: number; size: number; color: THREE.Color;
 }
-interface Skid { x: number; z: number; angle: number; age: number; life: number; }
+interface Skid { x: number; y: number; z: number; angle: number; age: number; life: number; }
 interface Wave { mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; age: number; life: number; maxR: number; }
 
 export class InkVfx {
@@ -59,7 +59,7 @@ export class InkVfx {
     this.shake = Math.min(1.35, this.shake + amount);
   }
 
-  burst(x: number, z: number, hexColor = '#1b1a22', count = 18, big = false) {
+  burst(x: number, z: number, hexColor = '#1b1a22', count = 18, big = false, baseY = 0) {
     const col = new THREE.Color(hexColor);
     const white = new THREE.Color('#f5efe0');
     for (let i = 0; i < count; i++) {
@@ -67,7 +67,7 @@ export class InkVfx {
       const a = Math.random() * Math.PI * 2;
       const spd = (big ? 5 : 2.5) + Math.random() * (big ? 14 : 7);
       this.puffs.push({
-        x, y: 0.45, z,
+        x, y: baseY + 0.45, z, floorY: baseY + 0.1,
         vx: Math.cos(a) * spd, vy: (big ? 6 : 3.5) + Math.random() * (big ? 9 : 5), vz: Math.sin(a) * spd,
         age: 0, life: (big ? 0.55 : 0.35) + Math.random() * 0.25,
         size: big ? 1.15 : 0.72,
@@ -78,19 +78,19 @@ export class InkVfx {
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({ color: hexColor, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, 0.22, z);
+    mesh.position.set(x, baseY + 0.22, z);
     this.scene.add(mesh);
     this.waves.push({ mesh, age: 0, life: big ? 0.55 : 0.38, maxR: big ? 8.5 : 4.2 });
     this.addShake(big ? 0.85 : 0.28);
   }
 
-  spawnWheelSpray(x: number, z: number, angle: number, speed: number, steer: number, boost: boolean) {
+  spawnWheelSpray(x: number, z: number, angle: number, speed: number, steer: number, boost: boolean, baseY = 0) {
     const fx = Math.cos(angle), fz = Math.sin(angle), rx = -fz, rz = fx;
     const col = boost ? new THREE.Color('#ffcb52') : new THREE.Color('#eef3f8');
     for (const side of [-0.76, 0.76]) {
       if (this.puffs.length >= this.maxPuffs) this.puffs.shift();
       this.puffs.push({
-        x: x - fx * 1.45 + rx * side, y: 0.18, z: z - fz * 1.45 + rz * side,
+        x: x - fx * 1.45 + rx * side, y: baseY + 0.18, z: z - fz * 1.45 + rz * side, floorY: baseY + 0.08,
         vx: -fx * 1.8 + rx * ((Math.random() - 0.5) * 2.5 - steer * 1.5),
         vy: 1.3 + Math.random() * 1.8,
         vz: -fz * 1.8 + rz * ((Math.random() - 0.5) * 2.5 - steer * 1.5),
@@ -101,12 +101,12 @@ export class InkVfx {
     }
   }
 
-  spawnSkid(x: number, z: number, angle: number) {
+  spawnSkid(x: number, z: number, angle: number, baseY = 0) {
     const fx = Math.cos(angle), fz = Math.sin(angle), rx = -fz, rz = fx;
     for (const side of [-0.76, 0.76]) {
       if (this.skids.length >= this.maxSkids) this.skids.shift();
       this.skids.push({
-        x: x - fx * 1.2 + rx * side, z: z - fz * 1.2 + rz * side,
+        x: x - fx * 1.2 + rx * side, y: baseY + 0.06, z: z - fz * 1.2 + rz * side,
         angle: -angle + Math.PI / 2, age: 0, life: 3.0,
       });
     }
@@ -123,7 +123,7 @@ export class InkVfx {
         continue;
       }
       const k = p.age / p.life;
-      d.position.set(p.x + p.vx * p.age, Math.max(0.1, p.y + p.vy * p.age - 7 * p.age * p.age), p.z + p.vz * p.age);
+      d.position.set(p.x + p.vx * p.age, Math.max(p.floorY, p.y + p.vy * p.age - 7 * p.age * p.age), p.z + p.vz * p.age);
       d.scale.setScalar(p.size * (0.7 + k * 0.8) * (1 - k * 0.82));
       d.rotation.set(p.age * 4, p.age * 3, i);
       d.updateMatrix();
@@ -142,7 +142,7 @@ export class InkVfx {
         this.skids.pop();
         continue;
       }
-      d.position.set(s.x, 0.05, s.z);
+      d.position.set(s.x, s.y, s.z);
       d.rotation.set(0, s.angle, 0);
       d.scale.set(1, 1, 1 - s.age / s.life);
       d.updateMatrix();

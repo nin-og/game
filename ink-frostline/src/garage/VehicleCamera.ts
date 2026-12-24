@@ -4,8 +4,8 @@ export type CameraPreset = 'hero' | 'rear' | 'side' | 'top' | 'wheel' | 'detail'
 
 const PRESETS: Record<CameraPreset, { pos: [number, number, number]; look: [number, number, number]; fov: number }> = {
   hero:   { pos: [5.4, 2.05, 5.2],   look: [0.0, 0.72, 0.0], fov: 38 },
-  rear:   { pos: [-5.3, 1.95, -4.6], look: [0.0, 0.74, 0.0], fov: 38 },
-  side:   { pos: [0.0, 1.45, 6.9],   look: [0.0, 0.76, 0.0], fov: 34 },
+  rear:   { pos: [-5.6, 2.05, -4.9], look: [0.0, 0.74, 0.0], fov: 38 },
+  side:   { pos: [0.0, 1.52, 7.6],   look: [0.0, 0.76, 0.0], fov: 34 },
   top:    { pos: [0.4, 7.6, 2.4],    look: [0.0, 0.55, 0.0], fov: 40 },
   wheel:  { pos: [2.5, 0.72, 2.75],  look: [1.35, 0.62, 0.9], fov: 34 },
   detail: { pos: [3.6, 1.15, 2.55],  look: [1.3, 0.72, 0.0], fov: 32 },

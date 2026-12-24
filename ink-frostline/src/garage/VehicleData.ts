@@ -40,7 +40,7 @@ export const SHOWROOM_VEHICLES: VehicleSpec[] = [
   {
     id: 2, code: 'CAR 03', name: 'POLAR X', category: 'Off-Road SUV', rarity: 'RARE',
     description: 'Heavy winter off-road SUV with matte protective cladding, roof LED bar, spare wheel cover, and beadlock wheels.',
-    defaultColor: '#eab308', accentColor: '#111827', unlocked: true, price: 0, raceCarId: 2,
+    defaultColor: '#eab308', accentColor: '#facc15', unlocked: true, price: 0, raceCarId: 2,
     stats: { topSpeed: 74, acceleration: 72, handling: 74, durability: 96, boost: 72 },
   },
   {
@@ -58,7 +58,7 @@ export const SHOWROOM_VEHICLES: VehicleSpec[] = [
   {
     id: 5, code: 'CAR 06', name: 'FROSTBITE', category: 'Off-Road Rally Buggy', rarity: 'EPIC',
     description: 'Sculpted lime-green rally buggy with exposed helical coilover shocks, tubular roll cage, and bolted beadlock wheels.',
-    defaultColor: '#6fb800', accentColor: '#1a1e22', unlocked: true, price: 0, raceCarId: 5,
+    defaultColor: '#6fb800', accentColor: '#84cc16', unlocked: true, price: 0, raceCarId: 5,
     stats: { topSpeed: 80, acceleration: 90, handling: 95, durability: 82, boost: 88 },
   },
   {

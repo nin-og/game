@@ -7,11 +7,20 @@ export interface GarageUIController {
   open: () => void;
   getSelectedRaceCarId: () => number;
   getSelectedColor: () => string;
+  getCredits: () => number;
 }
+
+const SAVE_KEY = 'frostline_garage_ui_v1';
 
 export function initGarageUI(
   garage: GarageView,
-  callbacks: { onBack: () => void; onTestDrive: (raceCarId: number, color: string) => void; onExportGLB: () => void }
+  callbacks: {
+    onBack: () => void;
+    onSelect: (raceCarId: number, color: string) => void;
+    onTestDrive: (raceCarId: number, color: string) => void;
+    onCreditsChange?: (credits: number) => void;
+    onExportGLB: () => void;
+  }
 ): GarageUIController {
   const $ = (id: string) => document.getElementById(id)!;
 
@@ -19,7 +28,25 @@ export function initGarageUI(
   let selectedId = 0;
   let credits = 12500;
   const unlockedIds = new Set<number>(SHOWROOM_VEHICLES.filter(v => v.unlocked).map(v => v.id));
-  const upgradeLevels: Record<number, { topSpeed: number; acceleration: number; handling: number; durability: number; boost: number }> = {};
+  let upgradeLevels: Record<number, { topSpeed: number; acceleration: number; handling: number; durability: number; boost: number }> = {};
+
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (typeof saved.credits === 'number') credits = saved.credits;
+      if (typeof saved.selectedId === 'number' && saved.selectedId >= 0 && saved.selectedId < SHOWROOM_VEHICLES.length) selectedId = saved.selectedId;
+      if (saved.upgrades && typeof saved.upgrades === 'object') upgradeLevels = saved.upgrades;
+    }
+  } catch { /* ignore storage errors */ }
+
+  const persist = () => {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ credits, selectedId, upgrades: upgradeLevels }));
+    } catch { /* ignore storage errors */ }
+    callbacks.onCreditsChange?.(credits);
+  };
+  callbacks.onCreditsChange?.(credits);
   let headlightsOn = true;
   let brakesOn = false;
   let autoRotate = true;
@@ -39,21 +66,16 @@ export function initGarageUI(
     const v = SHOWROOM_VEHICLES[selectedId]!;
     const up = getUp(v.id);
     const unlocked = unlockedIds.has(v.id);
-    // Apply per-car signature accent tint across Garage UI + turntable LED ring
     const accent = v.accentColor || v.defaultColor;
     $('scr-cars').style.setProperty('--car-accent', accent);
-    const curCust = garage.getCustomization();
-    curCust.underglowColor = accent;
-    garage.applyCustomization(curCust);
 
-    $('pg-code').textContent = v.code;
     $('pg-rarity').textContent = v.rarity;
     $('pg-rarity').className = `pg-rarity r-${v.rarity.toLowerCase()}`;
     $('pg-name').textContent = v.name;
     $('pg-cat').textContent = v.category;
     $('pg-desc').textContent = v.description;
     $('pg-lock-state').textContent = unlocked ? 'OWNED' : `LOCKED • ${v.price.toLocaleString()} CR`;
-    $('pg-lock-state').className = unlocked ? 'pg-owned' : 'pg-locked';
+    $('pg-lock-state').className = unlocked ? 'pg-owned hidden' : 'pg-locked';
 
     const stats: [string, string, number][] = [
       ['topSpeed', 'TOP SPEED', effStat(v.stats.topSpeed, up.topSpeed)],
@@ -62,21 +84,19 @@ export function initGarageUI(
       ['durability', 'DURABILITY', effStat(v.stats.durability, up.durability)],
       ['boost', 'BOOST', effStat(v.stats.boost, up.boost)],
     ];
-    $('pg-stats').innerHTML = stats.map(([, label, val]) => `
-      <div class="pg-stat">
-        <div class="pg-stat-top"><span>${label}</span><b>${val}</b></div>
-        <div class="pg-bar"><i style="width:${val}%"></i></div>
-      </div>
-    `).join('');
+    $('pg-stats').innerHTML = stats.map(([, label, val]) => {
+      const lit = Math.round((val / 100) * 20);
+      const segs = Array.from({ length: 20 }, (_, i) => `<i class="${i < lit ? 'on' : ''}"></i>`).join('');
+      return `
+        <div class="pg-stat">
+          <div class="pg-stat-top"><span>${label}</span><b>${val}</b></div>
+          <div class="pg-segs">${segs}</div>
+        </div>
+      `;
+    }).join('');
 
     const selectBtn = $('pg-btn-select') as HTMLButtonElement;
-    if (unlocked) {
-      selectBtn.textContent = 'SELECT VEHICLE';
-      selectBtn.className = 'pg-act primary';
-    } else {
-      selectBtn.textContent = `UNLOCK • ${v.price.toLocaleString()} CR`;
-      selectBtn.className = 'pg-act gold';
-    }
+    selectBtn.textContent = unlocked ? 'SELECT' : `BUY · ${v.price.toLocaleString()} CR`;
   }
 
   function renderCarousel() {
@@ -114,7 +134,7 @@ export function initGarageUI(
 
     if (activeTab === 'customize') {
       body.innerHTML = `
-        <h4>CUSTOMIZE • ${v.name}</h4>
+        <h4>CUSTOMIZE · ${v.name}</h4>
         <div class="pg-sec"><span>Paint Color</span>
           <div class="pg-swatches">${PAINT_SWATCHES.map(hex => `<button data-pcol="${hex}" class="pg-sw ${c.color.toLowerCase() === hex.toLowerCase() ? 'active' : ''}" style="background:${hex}"></button>`).join('')}</div>
         </div>
@@ -154,7 +174,7 @@ export function initGarageUI(
         ['durability', 'DURABILITY'], ['boost', 'BOOST'],
       ];
       body.innerHTML = `
-        <h4>UPGRADES • ${v.name}</h4>
+        <h4>UPGRADES · ${v.name}</h4>
         ${rows.map(([key, label]) => {
           const lvl = up[key];
           const cost = 500 + lvl * 450;
@@ -173,6 +193,7 @@ export function initGarageUI(
         if (up[key] < 5 && credits >= cost) {
           credits -= cost;
           up[key]++;
+          persist();
           renderHeader();
           renderLeftInfo();
           renderSideDrawer();
@@ -198,8 +219,12 @@ export function initGarageUI(
 
   function selectVehicle(id: number) {
     selectedId = id;
+    camIdx = 0;
+    const lbl = document.getElementById('pg-cam-name');
+    if (lbl) lbl.textContent = 'HERO';
     garage.selectShowroomCar(id);
     garage.setCameraPreset('hero');
+    persist();
     renderHeader();
     renderLeftInfo();
     renderCarousel();
@@ -222,32 +247,67 @@ export function initGarageUI(
       if (credits >= v.price) {
         credits -= v.price;
         unlockedIds.add(v.id);
+        persist();
         renderHeader();
         renderLeftInfo();
         renderCarousel();
       }
       return;
     }
-    callbacks.onTestDrive(v.raceCarId, garage.getCustomization().color);
+    persist();
+    callbacks.onSelect(v.raceCarId, garage.getCustomization().color);
   };
-  $('pg-btn-customize').onclick = () => { activeTab = 'customize'; renderHeader(); renderSideDrawer(); };
-  $('pg-btn-upgrade').onclick = () => { activeTab = 'upgrades'; renderHeader(); renderSideDrawer(); };
+  const camList: CameraPreset[] = ['hero', 'rear', 'side', 'wheel', 'top'];
+  let camIdx = 0;
+  const cycleCam = () => {
+    camIdx = (camIdx + 1) % camList.length;
+    const p = camList[camIdx]!;
+    garage.setCameraPreset(p);
+    const lbl = document.getElementById('pg-cam-name');
+    if (lbl) lbl.textContent = p.toUpperCase();
+  };
+  const camBtn = document.getElementById('pg-cam-cycle');
+  if (camBtn) camBtn.onclick = cycleCam;
+
+  const custBtn = document.getElementById('pg-btn-customize');
+  if (custBtn) custBtn.onclick = () => { activeTab = 'customize'; renderHeader(); renderSideDrawer(); };
+  const upgBtn = document.getElementById('pg-btn-upgrade');
+  if (upgBtn) upgBtn.onclick = () => { activeTab = 'upgrades'; renderHeader(); renderSideDrawer(); };
   $('pg-btn-drive').onclick = () => {
     const v = SHOWROOM_VEHICLES[selectedId]!;
     callbacks.onTestDrive(v.raceCarId, garage.getCustomization().color);
   };
 
-  // Inspection controls & cameras
-  $('pg-tog-rot').onclick = () => { autoRotate = !autoRotate; garage.setAutoRotate(autoRotate); $('pg-tog-rot').classList.toggle('active', autoRotate); };
-  $('pg-tog-hl').onclick = () => { headlightsOn = !headlightsOn; garage.setLights(headlightsOn, brakesOn); $('pg-tog-hl').classList.toggle('active', headlightsOn); };
-  $('pg-tog-br').onclick = () => { brakesOn = !brakesOn; garage.setLights(headlightsOn, brakesOn); $('pg-tog-br').classList.toggle('active', brakesOn); };
-  $('pg-tog-wh').onclick = () => { wheelSpin = !wheelSpin; garage.setWheelSpin(wheelSpin); $('pg-tog-wh').classList.toggle('active', wheelSpin); };
-  document.querySelectorAll<HTMLButtonElement>('#pg-cams button').forEach(b => {
-    b.onclick = () => {
-      document.querySelectorAll('#pg-cams button').forEach(x => x.classList.remove('active'));
-      b.classList.add('active');
-      garage.setCameraPreset(b.dataset.cam as CameraPreset);
-    };
+  // Safe optional toggles (moved inside Customize or keyboard)
+  const rotBtn = document.getElementById('pg-tog-rot');
+  if (rotBtn) rotBtn.onclick = () => { autoRotate = !autoRotate; garage.setAutoRotate(autoRotate); rotBtn.classList.toggle('active', autoRotate); };
+  const hlBtn = document.getElementById('pg-tog-hl');
+  if (hlBtn) hlBtn.onclick = () => { headlightsOn = !headlightsOn; garage.setLights(headlightsOn, brakesOn); hlBtn.classList.toggle('active', headlightsOn); };
+  const brBtn = document.getElementById('pg-tog-br');
+  if (brBtn) brBtn.onclick = () => { brakesOn = !brakesOn; garage.setLights(headlightsOn, brakesOn); brBtn.classList.toggle('active', brakesOn); };
+  const whBtn = document.getElementById('pg-tog-wh');
+  if (whBtn) whBtn.onclick = () => { wheelSpin = !wheelSpin; garage.setWheelSpin(wheelSpin); whBtn.classList.toggle('active', wheelSpin); };
+
+  // Keyboard shortcuts for Garage (ESC back, Q/E tabs, V camera, T test drive, Left/Right car)
+  addEventListener('keydown', (e) => {
+    if ($('scr-cars').classList.contains('hidden')) return;
+    if (e.code === 'Escape') {
+      callbacks.onBack();
+    } else if (e.code === 'KeyQ' || e.code === 'KeyE') {
+      const order: TabName[] = ['cars', 'upgrades', 'customize'];
+      const cur = order.indexOf(activeTab);
+      activeTab = order[(cur + (e.code === 'KeyE' ? 1 : order.length - 1)) % order.length]!;
+      renderHeader(); renderSideDrawer();
+    } else if (e.code === 'KeyV') {
+      cycleCam();
+    } else if (e.code === 'KeyT') {
+      const v = SHOWROOM_VEHICLES[selectedId]!;
+      callbacks.onTestDrive(v.raceCarId, garage.getCustomization().color);
+    } else if (e.code === 'ArrowRight') {
+      selectVehicle((selectedId + 1) % SHOWROOM_VEHICLES.length);
+    } else if (e.code === 'ArrowLeft') {
+      selectVehicle((selectedId + SHOWROOM_VEHICLES.length - 1) % SHOWROOM_VEHICLES.length);
+    }
   });
 
   // Smooth mouse wheel zoom on Garage screen
@@ -263,5 +323,6 @@ export function initGarageUI(
     },
     getSelectedRaceCarId: () => SHOWROOM_VEHICLES[selectedId]!.raceCarId,
     getSelectedColor: () => garage.getCustomization().color,
+    getCredits: () => credits,
   };
 }

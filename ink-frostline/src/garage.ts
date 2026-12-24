@@ -49,6 +49,7 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
 
   let currentId = -1;
   let presented: PresentedCar | null = null;
+  const carCache = new Map<number, { pc: PresentedCar; custom: CustomizationState }>();
   let customState: CustomizationState = defaultCustomization(SHOWROOM_VEHICLES[0]!.defaultColor);
   let brakesOn = false;
   let wheelSpin = false;
@@ -57,21 +58,36 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
   let elapsed = 0;
   let lightFade = 1;
 
-  function loadVehicle(showroomId: number, override?: CustomizationState): VehicleSpec {
+  function applyRingColor(hex: string, on: boolean) {
+    platform.ringMat.color.set(hex);
+    platform.ringMat.emissive.set(hex);
+    platform.underglowLight.color.set(hex);
+    platform.underglowLight.intensity = on ? 2.8 : 0;
+  }
+
+  function loadVehicle(showroomId: number, override?: CustomizationState, forceRebuild = false): VehicleSpec {
     const spec = SHOWROOM_VEHICLES[showroomId % SHOWROOM_VEHICLES.length]!;
     if (presented) {
-      platform.turntable.remove(presented.group);
+      presented.group.visible = false;
       presented = null;
     }
-    customState = override ? { ...override } : defaultCustomization(spec.defaultColor);
-    presented = buildPresentedCar(spec, customState);
-    presented.group.position.set(0, 0.25, 0);
-    presented.group.rotation.y = 0.28;
-    platform.turntable.add(presented.group);
-    platform.ringMat.color.set(customState.underglowColor);
-    platform.ringMat.emissive.set(customState.underglowColor);
-    platform.underglowLight.color.set(customState.underglowColor);
-    platform.underglowLight.intensity = customState.underglowOn ? 2.8 : 0;
+    const cached = carCache.get(spec.id);
+    if (!forceRebuild && cached && !override) {
+      presented = cached.pc;
+      customState = { ...cached.custom };
+      presented.group.visible = true;
+    } else {
+      if (override && cached) {
+        platform.turntable.remove(cached.pc.group);
+      }
+      customState = override ? { ...override } : defaultCustomization(spec.defaultColor);
+      presented = buildPresentedCar(spec, customState);
+      presented.group.position.set(0, 0.25, 0);
+      presented.group.rotation.y = 0.28;
+      platform.turntable.add(presented.group);
+      if (!override) carCache.set(spec.id, { pc: presented, custom: { ...customState } });
+    }
+    applyRingColor(customState.underglowColor, customState.underglowOn);
     currentId = spec.id;
     lightFade = 0.35; // smooth lighting ramp-up reveal on every vehicle change
     return spec;
@@ -82,13 +98,9 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
     camera: camCtrl.camera,
     setCar(carIdx: number, color: string) {
       const targetId = Math.max(0, Math.min(SHOWROOM_VEHICLES.length - 1, carIdx));
-      if (currentId !== targetId || !presented) {
-        loadVehicle(targetId, { ...defaultCustomization(color || SHOWROOM_VEHICLES[targetId]!.defaultColor) });
-      } else {
-        customState.color = color;
-        customState.underglowColor = color;
-        loadVehicle(targetId, customState);
-      }
+      if (currentId === targetId && presented) return presented.group;
+      loadVehicle(targetId, undefined, false);
+      if (color) applyRingColor(color, true);
       return presented!.group;
     },
     getCar() {

@@ -1258,12 +1258,12 @@ export function buildHouse(type = 0, festive = false): THREE.Group {
   return g;
 }
 
-function tier(r: number, h: number) {
-  const g = new THREE.ConeGeometry(r, h, 22, 4, true), p = g.getAttribute('position'), col: number[] = [];
+export function tier(r: number, h: number, seg = 22, rows = 4) {
+  const g = new THREE.ConeGeometry(r, h, seg, rows, true), p = g.getAttribute('position'), col: number[] = [];
   const green = new THREE.Color('#1d3b2c'), white = new THREE.Color('#dfe9f4');
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i), t = 1 - (y / h + 0.5), a = Math.atan2(p.getZ(i), p.getX(i));
-    const jag = 1 + (Math.round((a * 11) / Math.PI) % 2 ? 0.24 : -0.14) * t;
+    const jag = 1 + (Math.round((a * seg) / (2 * Math.PI)) % 2 ? 0.24 : -0.14) * t;
     p.setXYZ(i, p.getX(i) * jag, y - (jag - 1) * 0.5, p.getZ(i) * jag);
     const snow = THREE.MathUtils.clamp((0.62 - t) * 2.2 + Math.sin(a * 7 + r * 9 + y * 5) * 0.4, 0, 1);
     const c = green.clone().lerp(white, snow);

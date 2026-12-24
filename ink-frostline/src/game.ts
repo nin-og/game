@@ -3,9 +3,9 @@ import { brushTexture, glowTexture } from './materials';
 import { createWorld } from './world';
 import { buildPickupMesh, buildVehicle, exportGLB, VEHICLE_DEFS } from './assets';
 import { buildMap, MAP_DEFS, type BuiltMap } from './maps';
-import { InkAudio } from './audio';
+import { InkAudio, type CarId, type Surface } from './audio';
 import { InkVfx } from './vfx';
-import { simStepDriverWasm, wasmHeapKB } from './wasm';
+import { checkTrailHitWasm, simStepDriverWasm, wasmHeapKB } from './wasm';
 import { computeAiDecision, createAiMemory, type AiMemory } from './ai';
 import { createGarage } from './garage';
 import { initGarageUI } from './garage/GarageUI';
@@ -27,6 +27,10 @@ interface Driver {
 interface Pickup { x: number; z: number; kind: PowerKind; mesh: THREE.Mesh; }
 interface Trap { x: number; z: number; owner: number; mesh: THREE.Mesh; }
 
+const CAR_AUDIO_IDS: CarId[] = [
+  'raven_gt', 'ironclad', 'polar_x', 'volt_v12',
+  'blizzard_rs', 'frostbite', 'ghostline', 'icebreaker',
+];
 const TRAIL_COLORS = ['#00d8ff', '#ff3355', '#a6ff24', '#ff9d1c', '#cc55ff', '#ffe933'];
 const PHASES = ['Light snow', 'Snowfall', 'Heavy snow', 'Blizzard'];
 const POWER_KINDS: PowerKind[] = ['Frost', 'Boost', 'Shield', 'Extend'];
@@ -43,13 +47,15 @@ export function bootGame() {
   document.body.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.3, 850);
+  const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.3, 2200);
   const world = createWorld(renderer, scene, camera);
   const garage = createGarage(renderer);
-  const audio = new InkAudio();
+  const audio = new InkAudio('./audio/');
+  audio.maxSpeed = 26;
   const vfx = new InkVfx(scene);
 
   let screen: Screen = 'menu';
+  let pausedFrom: 'menu' | 'play' = 'play';
   let selectedMap = Math.min(MAP_DEFS.length - 1, Math.max(0, Number(new URLSearchParams(location.search).get('map')) || 0));
   let selectedCar = 0;
   let selectedColor = 0;
@@ -57,6 +63,7 @@ export function bootGame() {
   let quality: 'low' | 'med' | 'high' = 'med';
 
   let currentMap: BuiltMap | null = null;
+  const groundY = (x: number, z: number) => (currentMap?.campus ? currentMap.campus.heightAt(x, z) : 0);
   let drivers: Driver[] = [];
   let pickups: Pickup[] = [];
   let traps: Trap[] = [];
@@ -118,10 +125,11 @@ export function bootGame() {
           const hw = w * 1.65;
           const sx = Math.sin(ang) * w, sz = -Math.cos(ang) * w;
           const hx = Math.sin(ang) * hw, hz = -Math.cos(ang) * hw;
-          verts[count * 6] = a.x + sx; verts[count * 6 + 1] = 0.2; verts[count * 6 + 2] = a.z + sz;
-          verts[count * 6 + 3] = a.x - sx; verts[count * 6 + 4] = 0.2; verts[count * 6 + 5] = a.z - sz;
-          haloVerts[count * 6] = a.x + hx; haloVerts[count * 6 + 1] = 0.17; haloVerts[count * 6 + 2] = a.z + hz;
-          haloVerts[count * 6 + 3] = a.x - hx; haloVerts[count * 6 + 4] = 0.17; haloVerts[count * 6 + 5] = a.z - hz;
+          const gy = groundY(a.x, a.z);
+          verts[count * 6] = a.x + sx; verts[count * 6 + 1] = gy + 0.22; verts[count * 6 + 2] = a.z + sz;
+          verts[count * 6 + 3] = a.x - sx; verts[count * 6 + 4] = gy + 0.22; verts[count * 6 + 5] = a.z - sz;
+          haloVerts[count * 6] = a.x + hx; haloVerts[count * 6 + 1] = gy + 0.17; haloVerts[count * 6 + 2] = a.z + hz;
+          haloVerts[count * 6 + 3] = a.x - hx; haloVerts[count * 6 + 4] = gy + 0.17; haloVerts[count * 6 + 5] = a.z - hz;
           uvs.set([0, v, 1, v], count * 4);
           haloUvs.set([0, v, 1, v], count * 4);
           count++;
@@ -148,13 +156,22 @@ export function bootGame() {
     vfx.clear();
   }
 
+  const mapCache = new Map<number, BuiltMap>();
   function rebuildWorld(mapId: number) {
+    if (currentMap && currentMap.def.id === mapId) return;
     if (currentMap) {
-      if (currentMap.def.id === mapId) return;
       scene.remove(currentMap.group);
-      currentMap.group.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     }
-    currentMap = buildMap(mapId, scene);
+    let next = mapCache.get(mapId);
+    if (!next) {
+      next = buildMap(mapId, scene);
+      mapCache.set(mapId, next);
+    } else {
+      scene.add(next.group);
+    }
+    currentMap = next;
+    camera.far = mapId === 5 ? 2200 : 850;
+    camera.updateProjectionMatrix();
     world.setMap(currentMap.def.id, currentMap.smoke);
   }
 
@@ -179,52 +196,64 @@ export function bootGame() {
       if (currentMap.steam.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 3)) continue;
       const kind = POWER_KINDS[Math.floor(Math.random() * POWER_KINDS.length)]!;
       const mesh = buildPickupMesh(kind);
-      mesh.position.set(x, 1.35, z);
+      mesh.position.set(x, groundY(x, z) + 1.35, z);
       scene.add(mesh);
       pickups.push({ x, z, kind, mesh });
       break;
     }
   }
 
+  const MAP_META = [
+    { short: 'FROST VILLAGE', tag: 'Lantern streets under the grand tree.', diff: 'EASY', lvl: 1, accent: '#FFC247' },
+    { short: 'FROZEN LAKE', tag: 'Wide ice. Seven gates. No mercy.', diff: 'MEDIUM', lvl: 2, accent: '#5FE3FF' },
+    { short: 'MOUNTAIN PASS', tag: 'Cliff edges, bridges and one tunnel.', diff: 'HARD', lvl: 3, accent: '#C9D6EA' },
+    { short: 'NIGHT HARBOUR', tag: 'Piers, cranes and black water.', diff: 'MEDIUM', lvl: 2, accent: '#3FD6B8' },
+    { short: 'HOT SPRING', tag: 'Eight torii gates through the steam.', diff: 'HARD', lvl: 3, accent: '#FF5C6C' },
+    { short: 'IIIT UNA', tag: '1.2 km snowy campus. Real scale.', diff: 'MEDIUM', lvl: 2, accent: '#60A5FA' },
+  ];
   function renderMapCards() {
     const el = $('map-grid');
     el.innerHTML = '';
-    const diffLabels = ['EASY', 'MEDIUM', 'HARD', 'MEDIUM', 'HARD'];
-    const diffLevels = [1, 2, 3, 2, 3];
-    for (const m of MAP_DEFS) {
-      const c = document.createElement('div');
-      c.className = 'pick-card map-card' + (selectedMap === m.id ? ' selected' : '');
-      const recBadge = m.id === 0 ? '<span class="mc-rec">★ RECOMMENDED</span>' : '';
-      const bars = [1, 2, 3].map(n => `<i class="${n <= (diffLevels[m.id] ?? 2) ? 'on' : ''}"></i>`).join('');
-      const gripPct = Math.round(m.gripMul * 100);
-      c.innerHTML = `
-        <div class="mc-thumb-wrap">
-          <img src="./maps/map-${m.id}.jpg" alt="${m.name}" loading="lazy" />
-          ${recBadge}
-          <span class="mc-num">0${m.id + 1}</span>
-        </div>
-        <div class="mc-body">
-          <h3>${m.name}</h3>
-          <p>${m.desc}</p>
-          <div class="mc-meta">
-            <span class="mc-diff">${bars} ${diffLabels[m.id] ?? 'MEDIUM'}</span>
-            <span class="mc-grip">GRIP ${gripPct}%</span>
-            <span class="mc-players">4–8</span>
-          </div>
-        </div>
-      `;
-      c.onclick = () => { selectedMap = m.id; rebuildWorld(selectedMap); renderMapCards(); };
-      el.appendChild(c);
+    const m = MAP_DEFS[selectedMap] ?? MAP_DEFS[0]!;
+    const meta = MAP_META[selectedMap] ?? MAP_META[0]!;
+    $('scr-maps').style.setProperty('--map-accent', meta.accent);
+    $('mf-bg').style.backgroundImage = `url(./maps/map-${m.id}.jpg)`;
+    $('mf-counter').textContent = `TRACK 0${m.id + 1} / 0${MAP_DEFS.length}`;
+    $('mf-kicker').textContent = m.id === 0 ? '★ RECOMMENDED' : `TRACK 0${m.id + 1}`;
+    $('mf-title').textContent = m.name.toUpperCase();
+    $('mf-tagline').textContent = meta.tag;
+    const bars = [1, 2, 3].map(n => `<i class="${n <= meta.lvl ? 'on' : ''}"></i>`).join('');
+    $('mf-facts').innerHTML = `<span>${meta.diff} ${bars}</span><span>GRIP ${Math.round(m.gripMul * 100)}%</span><span>${m.id === 5 ? '6 PLAYERS' : '2–8 CARS'}</span>`;
+
+    for (const item of MAP_DEFS) {
+      const im = MAP_META[item.id]!;
+      const btn = document.createElement('button');
+      btn.className = 'mf-tab' + (selectedMap === item.id ? ' selected' : '');
+      btn.innerHTML = `${im.short}<small>${im.diff} · GRIP ${Math.round(item.gripMul * 100)}%</small>`;
+      btn.onclick = () => { audio.play('click'); selectedMap = item.id; renderMapCards(); };
+      el.appendChild(btn);
     }
   }
 
   const garageUI = initGarageUI(garage, {
-    onBack: () => setScreen('menu'),
-    onTestDrive: (raceCarId, color) => {
+    onBack: () => { audio.play('transition'); setScreen('menu'); },
+    onSelect: (raceCarId, color) => {
       selectedCar = raceCarId;
       const idx = TRAIL_COLORS.findIndex(c => c.toLowerCase() === color.toLowerCase());
       if (idx >= 0) selectedColor = idx;
+      audio.play('confirm');
+      setScreen('menu');
+    },
+    onTestDrive: (raceCarId, color) => {
+      selectedCar = raceCarId;
+      audio.setCar(CAR_AUDIO_IDS[selectedCar % CAR_AUDIO_IDS.length]!);
+      const idx = TRAIL_COLORS.findIndex(c => c.toLowerCase() === color.toLowerCase());
+      if (idx >= 0) selectedColor = idx;
       startMatch();
+    },
+    onCreditsChange: (cr) => {
+      const el = document.getElementById('menu-credits');
+      if (el) el.textContent = `${cr.toLocaleString()} CR`;
     },
     onExportGLB: () => exportGLB(garage.getCar() ?? buildVehicle(selectedCar, TRAIL_COLORS[selectedColor]), `frostline-car-${selectedCar}.glb`),
   });
@@ -241,23 +270,42 @@ export function bootGame() {
     $('minimap-wrap').style.display = next === 'play' ? 'block' : 'none';
     if (next === 'menu') { $('scr-menu').classList.remove('hidden'); clearEntities(); hidePreviewCar(); rebuildWorld(selectedMap); }
     else if (next === 'maps') { $('scr-maps').classList.remove('hidden'); clearEntities(); hidePreviewCar(); renderMapCards(); }
-    else if (next === 'cars') { $('scr-cars').classList.remove('hidden'); clearEntities(); showPreviewCar(); renderCarCards(); }
+    else if (next === 'cars') { $('scr-cars').classList.remove('hidden'); clearEntities(); renderCarCards(); }
     else if (next === 'play') { hidePreviewCar(); $('hud-root').classList.remove('hidden'); }
-    else if (next === 'pause') { $('hud-root').classList.remove('hidden'); $('scr-pause').classList.remove('hidden'); }
+    else if (next === 'pause') {
+      const fromMenu = pausedFrom === 'menu';
+      const titleEl = document.getElementById('pause-title');
+      if (titleEl) titleEl.textContent = fromMenu ? 'SETTINGS' : 'PAUSED';
+      $('btn-resume').textContent = fromMenu ? 'BACK' : 'RESUME';
+      $('btn-restart-p').classList.toggle('hidden', fromMenu);
+      $('btn-menu-p').classList.toggle('hidden', fromMenu);
+      if (!fromMenu) $('hud-root').classList.remove('hidden');
+      $('scr-pause').classList.remove('hidden');
+    }
     else if (next === 'end') { $('scr-end').classList.remove('hidden'); }
   }
 
   function startMatch() {
-    audio.unlock(); audio.play('click');
+    audio.unlock();
+    audio.resetState();
+    audio.setCar(CAR_AUDIO_IDS[selectedCar % CAR_AUDIO_IDS.length]!);
+    audio.play('confirm');
+    pausedFrom = 'play';
+    lastHp = 200; lastKills = 0; dmgTimer = 0; toastTimer = 0;
+    $('dmg-flash').style.opacity = '0';
+    $('hud-toast').classList.add('hidden');
     hidePreviewCar(); clearEntities(); rebuildWorld(selectedMap);
     matchTime = 0; phase = 0; stepTime = aiCount === 3 ? 27 : 21;
-    const total = aiCount + 1;
+    const total = currentMap!.campus ? 6 : aiCount + 1;
     const r = currentMap!.def.radius * 0.42;
     const palette = TRAIL_COLORS.filter((_, i) => i !== selectedColor);
     for (let i = 0; i < total; i++) {
       const a = (i / total) * Math.PI * 2;
-      let sx = Math.sin(a) * r, sz = Math.cos(a) * r;
-      if (currentMap!.landmarks.some(l => Math.hypot(l.x - sx, l.z - sz) < l.r + 3.5)) {
+      const campSp = currentMap!.campus?.spawns[i % currentMap!.campus.spawns.length];
+      let sx = campSp ? campSp.x : Math.sin(a) * r;
+      let sz = campSp ? campSp.z : Math.cos(a) * r;
+      const sAngle = campSp ? campSp.angle : -Math.PI / 2 - a + (i ? 0.5 : 0);
+      if (!campSp && currentMap!.landmarks.some(l => Math.hypot(l.x - sx, l.z - sz) < l.r + 3.5)) {
         sx = Math.sin(a) * (r + 12);
         sz = Math.cos(a) * (r + 12);
       }
@@ -268,7 +316,7 @@ export function bootGame() {
       scene.add(car);
       drivers.push({
         id: i, name: i === 0 ? 'You' : `AI-${i}`, carIdx, car, trailMesh, color: col,
-        x: sx, z: sz, angle: -Math.PI / 2 - a + (i ? 0.5 : 0),
+        x: sx, z: sz, angle: sAngle,
         speed: 0, steer: 0, spin: 0, hp: 200, alive: true,
         shield: i === 0 && aiCount === 3 ? 1 : 0, boost: 0, frozen: 0,
         charges: 2, cool: 0, item: 'Boost', trailLife: 6,
@@ -290,29 +338,51 @@ export function bootGame() {
       d.charges--; d.cool = 2.0;
       const tx = d.x - 2.3 * Math.cos(d.angle), tz = d.z - 2.3 * Math.sin(d.angle);
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.25, 6), new THREE.MeshStandardMaterial({ color: '#bdfaff', emissive: '#2fd8ee', emissiveIntensity: 0.8, roughness: 0.15, flatShading: true }));
-      mesh.position.set(tx, 0.18, tz);
+      mesh.position.set(tx, groundY(tx, tz) + 0.18, tz);
       scene.add(mesh);
       traps.push({ x: tx, z: tz, owner: d.id, mesh });
       if (d.id === 0) audio.play('frost');
-      vfx.burst(tx, tz, '#61f5ff', 10, false);
+      vfx.burst(tx, tz, '#61f5ff', 10, false, groundY(tx, tz));
     } else if (d.item) {
       d.item = null; d.boost = 3.5;
       if (d.id === 0) audio.play('boost');
-      vfx.burst(d.x, d.z, '#ffcb3d', 12, false);
+      vfx.burst(d.x, d.z, '#ffcb3d', 12, false, groundY(d.x, d.z));
     }
   }
 
   const keys = new Set<string>();
   const touchIn = { left: false, right: false, gas: false, back: false };
+  const menuBtns = () => Array.from(document.querySelectorAll<HTMLButtonElement>('#scr-menu .ie-menu-nav .gbtn'));
+  let menuIdx = 0;
+  const setMenuFocus = (idx: number) => {
+    const btns = menuBtns();
+    if (!btns.length) return;
+    menuIdx = (idx + btns.length) % btns.length;
+    btns.forEach((b, i) => b.classList.toggle('selected', i === menuIdx));
+  };
+
   addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].includes(k)) e.preventDefault();
     keys.add(k);
-    if (screen === 'play') {
+    if (screen === 'menu') {
+      if (k === 'arrowdown' || k === 's') { audio.unlock(); setMenuFocus(menuIdx + 1); audio.play('menu_move'); }
+      else if (k === 'arrowup' || k === 'w') { audio.unlock(); setMenuFocus(menuIdx - 1); audio.play('menu_move'); }
+      else if (k === 'arrowright' || k === 'd') { audio.unlock(); setMode(1); }
+      else if (k === 'arrowleft' || k === 'a') { audio.unlock(); setMode(-1); }
+      else if (k === 'enter') { audio.unlock(); menuBtns()[menuIdx]?.click(); }
+    } else if (screen === 'maps') {
+      if (k === 'escape') { audio.play('transition'); setScreen('menu'); }
+      else if (k === 'arrowright' || k === 'd') { selectedMap = (selectedMap + 1) % MAP_DEFS.length; audio.play('menu_move'); renderMapCards(); }
+      else if (k === 'arrowleft' || k === 'a') { selectedMap = (selectedMap + MAP_DEFS.length - 1) % MAP_DEFS.length; audio.play('menu_move'); renderMapCards(); }
+      else if (k === 'enter') { audio.play('confirm'); setScreen('cars'); }
+    } else if (screen === 'play') {
       if (k === ' ') useAbility(drivers[0], true);
       if (k === 'shift') useAbility(drivers[0], false);
-      if (k === 'p' || k === 'escape') setScreen('pause');
-    } else if (screen === 'pause' && (k === 'p' || k === 'escape')) setScreen('play');
+      if (k === 'p' || k === 'escape') { pausedFrom = 'play'; setScreen('pause'); }
+    } else if (screen === 'pause' && (k === 'p' || k === 'escape')) {
+      setScreen(pausedFrom === 'menu' ? 'menu' : 'play');
+    }
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   if (matchMedia('(any-pointer:coarse)').matches || navigator.maxTouchPoints > 0) $('touch-ui').classList.add('show');
@@ -324,6 +394,7 @@ export function bootGame() {
   }
 
   function stepSim(dt: number) {
+    if (!drivers.length || !currentMap) return;
     matchTime += dt;
     phase = Math.min(3, Math.floor(matchTime / stepTime));
     const weather = clamp((matchTime / stepTime - 1) / 2);
@@ -365,13 +436,21 @@ export function bootGame() {
       d.x = out[0]!; d.z = out[1]!; d.angle = out[2]!; d.speed = out[3]!;
       d.steer = out[4]!; d.spin = out[5]!; d.reverseHold = out[6]!; d.hp = out[7]!;
       d.reverse = out[8]! > 0.5; d.braking = out[9]! > 0.5;
-      if (out[10]! > 0.5 && d.id === 0) { audio.play('impact'); vfx.addShake(0.28); }
-      for (const l of map.landmarks) {
-        const dx = d.x - l.x, dz = d.z - l.z, dd = Math.hypot(dx, dz), minD = l.r + 1.65;
-        if (dd < minD && dd > 0.001) {
-          d.x = l.x + dx / dd * minD; d.z = l.z + dz / dd * minD;
-          d.speed *= 0.55; d.hp = Math.max(0, d.hp - 5);
-          if (d.id === 0) { audio.play('impact'); vfx.addShake(0.24); }
+      if (out[10]! > 0.5 && d.id === 0) { audio.play('impact', 0.45); vfx.addShake(0.28); }
+      if (map.campus) {
+        if (map.campus.push(d, 1.65)) {
+          d.speed *= 0.58;
+          d.hp = Math.max(0, d.hp - 4);
+          if (d.id === 0) { audio.play('impact', 0.55); vfx.addShake(0.2); }
+        }
+      } else {
+        for (const l of map.landmarks) {
+          const dx = d.x - l.x, dz = d.z - l.z, dd = Math.hypot(dx, dz), minD = l.r + 1.65;
+          if (dd < minD && dd > 0.001) {
+            d.x = l.x + dx / dd * minD; d.z = l.z + dz / dd * minD;
+            d.speed *= 0.55; d.hp = Math.max(0, d.hp - 5);
+            if (d.id === 0) { audio.play('impact', 0.65); vfx.addShake(0.24); }
+          }
         }
       }
 
@@ -405,8 +484,8 @@ export function bootGame() {
         else if (p.kind === 'Extend') { if (d.trailLife >= 12) continue; d.trailLife = Math.min(12, d.trailLife + 2); }
         else { if (d.item) continue; d.item = 'Boost'; }
         d.picks++;
-        if (d.id === 0) audio.play('pickup');
-        vfx.burst(p.x, p.z, p.kind === 'Frost' ? '#61f5ff' : p.kind === 'Shield' ? '#ac89ff' : p.kind === 'Extend' ? '#80ff83' : '#ffcb3d', 12, false);
+        if (d.id === 0) audio.play(p.kind === 'Shield' ? 'shield' : 'pickup');
+        vfx.burst(p.x, p.z, p.kind === 'Frost' ? '#61f5ff' : p.kind === 'Shield' ? '#ac89ff' : p.kind === 'Extend' ? '#80ff83' : '#ffcb3d', 12, false, groundY(p.x, p.z));
         scene.remove(p.mesh); pickups.splice(i, 1); spawnPickup();
       }
 
@@ -452,21 +531,16 @@ export function bootGame() {
           a.hp = Math.max(0, a.hp - 20); b.hp = Math.max(0, b.hp - 20);
           const nx = (b.x - a.x) / Math.max(gap, 0.01), nz = (b.z - a.z) / Math.max(gap, 0.01);
           a.x -= nx * 0.9; a.z -= nz * 0.9; b.x += nx * 0.9; b.z += nz * 0.9;
-          vfx.burst((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, '#ff6838', 16, false);
-          if (a.id === 0 || b.id === 0) audio.play('impact');
+          vfx.burst((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, '#ff6838', 16, false, groundY((a.x + b.x) * 0.5, (a.z + b.z) * 0.5));
+          if (a.id === 0 || b.id === 0) audio.play('impact', 0.85);
         }
       }
       for (const owner of drivers) {
-        if (owner === a || !owner.alive) continue;
-        const tr = owner.trail;
-        for (let k = 0; k < tr.length; k++) {
-          const p = tr[k]!;
-          const dx = a.x - p.x, dz = a.z - p.z;
-          if (dx * dx + dz * dz < 2.25) {
-            if (a.shield > 0) { a.shield = 0; vfx.burst(a.x, a.z, '#ac89ff', 14, false); break; }
-            vfx.burst(a.x, a.z, a.color, 34, true); audio.play('elim');
-            a.alive = false; a.cause = `Hit ${owner.name} trail`; a.trail.length = 0; owner.kills++; break;
-          }
+        if (owner === a || !owner.alive || owner.trail.length === 0) continue;
+        if (checkTrailHitWasm(a.x, a.z, 1.5, owner.trail)) {
+          if (a.shield > 0) { a.shield = 0; if (a.id === 0) audio.play('shield'); vfx.burst(a.x, a.z, '#ac89ff', 14, false, groundY(a.x, a.z)); break; }
+          vfx.burst(a.x, a.z, a.color, 34, true, groundY(a.x, a.z)); audio.play('elim');
+          a.alive = false; a.cause = `Hit ${owner.name} trail`; a.trail.length = 0; owner.kills++; break;
         }
       }
     }
@@ -483,17 +557,19 @@ export function bootGame() {
     }
   }
 
-  const cpEl = $('s-cp').parentElement!.parentElement!;
-  const cpSep = cpEl.previousElementSibling as HTMLElement | null;
-  const mmCtx = $<HTMLCanvasElement>('minimap').getContext('2d')!;
-  const clusterEl = document.querySelector<HTMLElement>('.cluster');
+  const cpWrap = document.getElementById('ih-cp-wrap');
+  const hpSegsEl = $('hp-segs');
+  hpSegsEl.innerHTML = '<i></i>'.repeat(20);
+  const speedoWrap = document.getElementById('speedo-wrap');
+  const mmCanvas = $<HTMLCanvasElement>('minimap');
+  const mmWrap = $('minimap-wrap');
+  const mmCtx = mmCanvas.getContext('2d')!;
   let hudTimer = 0, lastHp = 200, lastKills = 0, toastTimer = 0, dmgTimer = 0;
   function updateHUD(force = false) {
     if (!force && hudTimer < 0.066) return;
     hudTimer = 0;
     const me = drivers[0];
     if (!me || !currentMap) return;
-    // Trigger damage vignette flash on HP drop
     if (me.hp < lastHp && me.hp > 0) { dmgTimer = 0.35; }
     lastHp = me.hp;
     if (dmgTimer > 0) {
@@ -502,53 +578,134 @@ export function bootGame() {
     } else {
       $('dmg-flash').style.opacity = '0';
     }
-    // Trigger sleek elimination toast on kill
     if (me.kills > lastKills) {
       lastKills = me.kills;
-      toastTimer = 2.6;
-      $('hud-toast').textContent = `ELIMINATION #${me.kills} • +250 CR`;
+      toastTimer = 2.0;
+      $('hud-toast').textContent = `ELIMINATION #${me.kills}`;
       $('hud-toast').classList.remove('hidden');
     }
     if (toastTimer > 0) {
       toastTimer = Math.max(0, toastTimer - 0.066);
       if (toastTimer <= 0) $('hud-toast').classList.add('hidden');
     }
-    clusterEl?.classList.toggle('low-hull', me.hp > 0 && me.hp <= 60);
-    clusterEl?.classList.toggle('boosting', me.boost > 0);
     $('s-alive').textContent = `${drivers.filter(d => d.alive).length}/${drivers.length}`;
     $('s-elims').textContent = String(me.kills);
     $('s-time').textContent = formatTime(matchTime);
-    $('s-weather').textContent = `${phase + 1}/4 ${PHASES[phase]}`;
-    $('weather-fill').style.width = `${(phase + 1) * 25}%`;
-    $('s-hp').textContent = `${me.hp}/200`;
-    $('hp-fill').style.width = `${me.hp / 2}%`;
+    $('s-weather').textContent = `${PHASES[phase]!.toUpperCase()} ${phase + 1}/4`;
+    $('s-car-tag').textContent = (VEHICLE_DEFS[selectedCar]?.name ?? 'RAVEN GT').toUpperCase();
+    $('s-hp').textContent = String(me.hp);
+    const litSegs = Math.round((me.hp / 200) * 20);
+    Array.from(hpSegsEl.children).forEach((el, i) => el.classList.toggle('on', i < litSegs));
+    document.querySelector('.ih-hull')?.classList.toggle('low-hull', me.hp > 0 && me.hp <= 60);
+
     const kmh = Math.round(Math.abs(me.speed) * 9);
+    const pct = Math.min(1, kmh / 260) * 100;
     $('s-spd').textContent = String(kmh);
-    $('spd-arc').style.strokeDashoffset = String(Math.max(0, 145 - (kmh / 180) * 145));
-    $('s-gear').textContent = me.reverse ? 'R' : me.braking ? 'B' : 'D';
+    $('spd-arc').setAttribute('stroke-dasharray', `${pct} 100`);
+    $('spd-arc').setAttribute('stroke', me.boost > 0 ? '#FF5A1F' : '#5FE3FF');
+    $('s-gear').textContent = `${me.reverse ? 'R' : me.braking ? 'B' : 'D'} · KM/H`;
+    speedoWrap?.classList.toggle('boosting', me.boost > 0 || kmh > 145);
+
     $('s-trail').textContent = `${me.trailLife}s`;
-    $('s-shield').textContent = me.shield ? 'Armed' : 'Empty';
+    $('s-shield').textContent = me.shield ? 'ARMED' : 'EMPTY';
     $('s-frost').textContent = me.cool > 0 ? `${me.cool.toFixed(1)}s` : `×${me.charges}`;
-    $('s-boost').textContent = me.boost > 0 ? `${me.boost.toFixed(1)}s` : me.item ? 'Ready' : 'Empty';
+    $('s-boost').textContent = me.boost > 0 ? `${me.boost.toFixed(1)}s` : me.item ? 'READY' : 'EMPTY';
     $('ab-frost').classList.toggle('spent', me.charges <= 0 || me.cool > 0);
     $('ab-boost').classList.toggle('spent', !me.item && me.boost <= 0);
     $('ab-boost').classList.toggle('ready', !!me.item && me.boost <= 0);
     const totalCp = currentMap.checkpoints.length;
-    cpEl.style.display = totalCp ? '' : 'none';
-    if (cpSep?.classList.contains('ms-sep')) cpSep.style.display = totalCp ? '' : 'none';
+    if (cpWrap) cpWrap.style.display = totalCp ? '' : 'none';
     $('s-cp').textContent = `${me.cp}/${totalCp}`;
 
     let warn = false;
     for (const o of drivers) {
-      if (o.id === 0 || !o.alive) continue;
-      for (const p of o.trail) {
-        const dx = me.x - p.x, dz = me.z - p.z;
-        if (dx * dx + dz * dz < 56.25) { warn = true; break; }
-      }
-      if (warn) break;
+      if (o.id === 0 || !o.alive || o.trail.length === 0) continue;
+      if (checkTrailHitWasm(me.x, me.z, 7.5, o.trail)) { warn = true; break; }
     }
     $('warn').style.display = warn ? 'block' : 'none';
 
+    const camp = currentMap.campus;
+    mmWrap.classList.toggle('campus-shape', !!camp);
+    if (camp) {
+      const W = 248, H = 130;
+      if (mmCanvas.width !== W || mmCanvas.height !== H) { mmCanvas.width = W; mmCanvas.height = H; }
+      mmCtx.clearRect(0, 0, W, H);
+      // Compute campus bounding box so the ENTIRE real campus fits cleanly
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const [bx, bz] of camp.boundary) {
+        if (bx < minX) minX = bx; if (bx > maxX) maxX = bx;
+        if (bz < minZ) minZ = bz; if (bz > maxZ) maxZ = bz;
+      }
+      const pad = 10;
+      const sc = Math.min((W - pad * 2) / Math.max(1, maxX - minX), (H - pad * 2) / Math.max(1, maxZ - minZ));
+      const ox = (W - (maxX - minX) * sc) * 0.5 - minX * sc;
+      const oz = (H - (maxZ - minZ) * sc) * 0.5 - minZ * sc;
+      const mx = (x: number) => ox + x * sc;
+      const mz = (z: number) => oz + z * sc;
+
+      // Exact boundary polygon
+      mmCtx.beginPath();
+      camp.boundary.forEach(([x, z], i) => (i ? mmCtx.lineTo(mx(x), mz(z)) : mmCtx.moveTo(mx(x), mz(z))));
+      mmCtx.closePath();
+      mmCtx.fillStyle = 'rgba(24, 38, 62, 0.85)';
+      mmCtx.fill();
+      mmCtx.strokeStyle = 'rgba(95, 227, 255, 0.55)';
+      mmCtx.lineWidth = 1.4;
+      mmCtx.stroke();
+
+      // Sports fields (greens)
+      mmCtx.fillStyle = 'rgba(56, 148, 92, 0.42)';
+      for (const poly of camp.greens) {
+        mmCtx.beginPath();
+        poly.forEach(([x, z], i) => (i ? mmCtx.lineTo(mx(x), mz(z)) : mmCtx.moveTo(mx(x), mz(z))));
+        mmCtx.closePath();
+        mmCtx.fill();
+      }
+
+      // Real campus road network
+      mmCtx.lineCap = mmCtx.lineJoin = 'round';
+      for (const r of camp.roads) {
+        mmCtx.strokeStyle = r.width >= 8 ? 'rgba(205, 220, 240, 0.55)' : 'rgba(155, 175, 200, 0.32)';
+        mmCtx.lineWidth = Math.max(1, r.width * sc * 0.9);
+        mmCtx.beginPath();
+        r.pts.forEach(([x, z], i) => (i ? mmCtx.lineTo(mx(x), mz(z)) : mmCtx.moveTo(mx(x), mz(z))));
+        mmCtx.stroke();
+      }
+
+      // Building footprints
+      mmCtx.fillStyle = 'rgba(255, 198, 120, 0.35)';
+      for (const b of camp.blocks) {
+        if (b.hw * 2 < 5 && b.hd * 2 < 5) continue; // skip tiny parked cars
+        mmCtx.save();
+        mmCtx.translate(mx(b.x), mz(b.z));
+        mmCtx.rotate(-b.a);
+        mmCtx.fillRect(-b.hw * sc, -b.hd * sc, b.hw * 2 * sc, b.hd * 2 * sc);
+        mmCtx.restore();
+      }
+
+      // Trails & cars
+      for (const d of drivers) {
+        if (!d.alive) continue;
+        if (d.trail.length > 1) {
+          mmCtx.strokeStyle = d.color; mmCtx.lineWidth = 2; mmCtx.beginPath();
+          d.trail.forEach((p, i) => (i ? mmCtx.lineTo(mx(p.x), mz(p.z)) : mmCtx.moveTo(mx(p.x), mz(p.z))));
+          mmCtx.stroke();
+        }
+        const px = mx(d.x), pz = mz(d.z);
+        if (d.id === 0) {
+          mmCtx.save(); mmCtx.translate(px, pz); mmCtx.rotate(d.angle);
+          mmCtx.fillStyle = '#63d8ff'; mmCtx.strokeStyle = '#fff'; mmCtx.lineWidth = 1.1;
+          mmCtx.beginPath(); mmCtx.moveTo(5.8, 0); mmCtx.lineTo(-4, 3.6); mmCtx.lineTo(-2, 0); mmCtx.lineTo(-4, -3.6); mmCtx.closePath();
+          mmCtx.fill(); mmCtx.stroke(); mmCtx.restore();
+        } else {
+          mmCtx.fillStyle = d.color; mmCtx.strokeStyle = '#070d1b'; mmCtx.lineWidth = 1;
+          mmCtx.beginPath(); mmCtx.arc(px, pz, 3.1, 0, Math.PI * 2); mmCtx.fill(); mmCtx.stroke();
+        }
+      }
+      return;
+    }
+
+    if (mmCanvas.width !== 148 || mmCanvas.height !== 148) { mmCanvas.width = 148; mmCanvas.height = 148; }
     mmCtx.clearRect(0, 0, 148, 148);
     const cx = 74, cy = 74, sc = 64 / currentMap.def.radius;
     // Subtle dark radar rings & crosshair grid
@@ -607,17 +764,41 @@ export function bootGame() {
   }
 
   $('btn-play-now').onclick = startMatch;
-  $('btn-maps').onclick = () => setScreen('maps');
-  $('btn-cars').onclick = () => setScreen('cars');
-  $('btn-map-next').onclick = () => setScreen('cars');
-  $('btn-map-back').onclick = () => setScreen('menu');
+  $('btn-maps').onclick = () => { audio.unlock(); audio.play('transition'); setScreen('maps'); };
+  $('btn-cars').onclick = () => { audio.unlock(); audio.play('transition'); setScreen('cars'); };
+  $('btn-map-next').onclick = () => { audio.unlock(); audio.play('confirm'); setScreen('cars'); };
+  $('btn-map-back').onclick = () => { audio.play('transition'); setScreen('menu'); };
   $('btn-map-glb').onclick = () => {
     rebuildWorld(selectedMap);
     const slug = MAP_DEFS[selectedMap]!.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     exportGLB(currentMap!.group, `ink-map-${slug}.glb`);
   };
-  $('btn-pause').onclick = () => { if (screen === 'play') setScreen('pause'); };
-  $('btn-resume').onclick = () => setScreen('play');
+  const MODES: { ai: number; label: string }[] = [
+    { ai: 1, label: 'DUEL · 1 AI' },
+    { ai: 3, label: 'PRACTICE · 3 AI' },
+    { ai: 6, label: 'CLASSIC · 6 AI' },
+    { ai: 7, label: 'FESTIVAL · 7 AI' },
+  ];
+  let modeIdx = 1;
+  const setMode = (delta: number) => {
+    modeIdx = (modeIdx + delta + MODES.length) % MODES.length;
+    aiCount = MODES[modeIdx]!.ai;
+    $('mode-label').textContent = MODES[modeIdx]!.label;
+    audio.play('click');
+  };
+  $('btn-mode-prev').onclick = () => setMode(-1);
+  $('btn-mode-next').onclick = () => setMode(1);
+  $('btn-menu-settings').onclick = () => { pausedFrom = 'menu'; setScreen('pause'); };
+
+  let showFps = false;
+  $('btn-fps-tog').onclick = () => {
+    showFps = !showFps;
+    $('fps-float').classList.toggle('hidden', !showFps);
+    $('btn-fps-tog').textContent = `FPS: ${showFps ? 'ON' : 'OFF'}`;
+  };
+  const pauseBtn = document.getElementById('btn-pause');
+  if (pauseBtn) pauseBtn.onclick = () => { if (screen === 'play') { pausedFrom = 'play'; setScreen('pause'); } };
+  $('btn-resume').onclick = () => setScreen(pausedFrom === 'menu' ? 'menu' : 'play');
   $('btn-restart-p').onclick = startMatch;
   $('btn-menu-p').onclick = () => setScreen('menu');
   $('btn-replay').onclick = startMatch;
@@ -626,17 +807,11 @@ export function bootGame() {
   $('ab-boost').onclick = () => useAbility(drivers[0], false);
   $('btn-sound').onclick = () => {
     audio.unlock(); audio.setMuted(!audio.muted);
-    $('btn-sound').textContent = audio.muted ? 'Sound Off' : 'Sound On';
+    $('btn-sound').textContent = `SOUND: ${audio.muted ? 'OFF' : 'ON'}`;
   };
-  document.querySelectorAll<HTMLButtonElement>('[data-ai]').forEach(btn => {
-    btn.onclick = () => {
-      aiCount = Number(btn.dataset['ai']);
-      document.querySelectorAll('[data-ai]').forEach(b => b.classList.toggle('selected', b === btn));
-    };
-  });
   $('btn-quality').onclick = () => {
     quality = quality === 'low' ? 'med' : quality === 'med' ? 'high' : 'low';
-    $('btn-quality').textContent = quality[0]!.toUpperCase() + quality.slice(1);
+    $('btn-quality').textContent = `QUALITY: ${quality.toUpperCase()}`;
     world.setQuality(quality);
     renderer.setPixelRatio(quality === 'high' ? Math.min(devicePixelRatio, 2) : quality === 'med' ? Math.min(devicePixelRatio, 1.25) : 0.85);
     resize();
@@ -675,7 +850,9 @@ export function bootGame() {
     const t = clock.elapsedTime;
     fpsFrames++; fpsTimer += dt;
     if (fpsTimer >= 0.5) {
-      $('s-fps').textContent = `${Math.round(fpsFrames / fpsTimer)} FPS`;
+      const val = `${Math.round(fpsFrames / fpsTimer)} FPS`;
+      const f = document.getElementById('fps-float');
+      if (f) f.textContent = val;
       fpsFrames = 0; fpsTimer = 0;
     }
 
@@ -691,17 +868,28 @@ export function bootGame() {
       while (acc >= 1 / 60 && screen === 'play') { stepSim(1 / 60); acc -= 1 / 60; }
       for (const d of drivers) {
         d.car.visible = d.alive && d.steamHide <= 0;
-        d.car.position.set(d.x, 0, d.z);
+        const gy = groundY(d.x, d.z);
+        d.car.position.set(d.x, gy, d.z);
         d.car.rotation.y = -d.angle;
         (d.car.userData['setPose'] as (s: number, sp: number, b: boolean, r: boolean, bo: boolean) => void)(d.steer, d.spin, d.braking, d.reverse, d.boost > 0);
         d.trailMesh.update(d, matchTime);
-        if (d.alive && Math.abs(d.speed) > 3 && Math.random() < dt * 16) vfx.spawnWheelSpray(d.x, d.z, d.angle, d.speed, d.steer, d.boost > 0);
-        if (d.alive && (d.braking || (Math.abs(d.steer) > 0.35 && Math.abs(d.speed) > 6)) && Math.random() < dt * 20) vfx.spawnSkid(d.x, d.z, d.angle);
+        if (d.alive && Math.abs(d.speed) > 3 && Math.random() < dt * 16) vfx.spawnWheelSpray(d.x, d.z, d.angle, d.speed, d.steer, d.boost > 0, gy);
+        if (d.alive && (d.braking || (Math.abs(d.steer) > 0.35 && Math.abs(d.speed) > 6)) && Math.random() < dt * 20) vfx.spawnSkid(d.x, d.z, d.angle, gy);
       }
-      for (const p of pickups) { p.mesh.rotation.y = t * 2.2; p.mesh.position.y = 1.3 + Math.sin(t * 3 + p.x) * 0.25; }
+      for (const p of pickups) { p.mesh.rotation.y = t * 2.2; p.mesh.position.y = groundY(p.x, p.z) + 1.3 + Math.sin(t * 3 + p.x) * 0.25; }
       const me = drivers[0];
       if (me) {
-        audio.updateEngine(me.speed, me.boost > 0, me.alive);
+        const onIce = currentMap!.icePatches.some(ip => Math.hypot(me.x - ip.x, me.z - ip.z) < ip.r);
+        const mapId = currentMap!.def.id;
+        const surface: Surface = onIce ? 'ice' : (mapId === 1 ? 'ice' : mapId === 4 ? 'snow' : mapId === 2 ? 'gravel' : 'asphalt');
+        const gasNow = (keys.has('w') || keys.has('arrowup') || touchIn.gas) ? 1 : 0;
+        const slipNow = Math.min(1, Math.abs(me.steer) * (onIce ? 1.15 : 0.85) * Math.min(1, Math.abs(me.speed) / 14));
+        audio.updateEngine(me.speed, me.boost > 0, me.alive, {
+          throttle: gasNow,
+          slip: slipNow,
+          handbrake: me.braking && Math.abs(me.speed) > 4,
+          surface,
+        });
         const fx = Math.cos(me.angle), fz = Math.sin(me.angle);
         if (!following) { camHeading = me.angle; following = true; }
         camHeading += Math.atan2(Math.sin(me.angle - camHeading), Math.cos(me.angle - camHeading)) * Math.min(1, dt * 4);
@@ -709,8 +897,11 @@ export function bootGame() {
         // lift the camera over houses, trees and the peak instead of passing through them
         const blocked = currentMap!.landmarks.some(l => Math.hypot(cx - l.x, cz - l.z) < l.r + 1.5);
         camHeight += ((blocked ? 11 : 5.6) - camHeight) * Math.min(1, dt * 3);
-        camera.position.set(cx, camHeight, cz);
-        camera.lookAt(me.x + fx * 5, 1.2, me.z + fz * 5);
+        const meY = groundY(me.x, me.z);
+        const camGY = groundY(cx, cz);
+        const lookX = me.x + fx * 5, lookZ = me.z + fz * 5;
+        camera.position.set(cx, Math.max(meY + camHeight, camGY + 2.4), cz);
+        camera.lookAt(lookX, groundY(lookX, lookZ) + 1.2, lookZ);
         // Smooth FOV speed punch when turbo boosting
         const baseFov = innerWidth < innerHeight ? 72 : 56;
         const targetFov = me.boost > 0 ? baseFov + 9 : baseFov;
@@ -718,7 +909,7 @@ export function bootGame() {
           camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
           camera.updateProjectionMatrix();
         }
-        focus.set(me.x, 0, me.z);
+        focus.set(me.x, meY, me.z);
         world.setSnow(phase);
         world.setHeadlights(me.alive ? me.car : null);
       }

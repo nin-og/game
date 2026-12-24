@@ -11,15 +11,15 @@ static mut HEIGHT: [f32; MAX_PIX] = [0.0; MAX_PIX];
 
 #[no_mangle]
 pub extern "C" fn buf_a_ptr() -> *const u8 {
-    unsafe { BUF_A.as_ptr() }
+    core::ptr::addr_of!(BUF_A) as *const u8
 }
 #[no_mangle]
 pub extern "C" fn buf_b_ptr() -> *const u8 {
-    unsafe { BUF_B.as_ptr() }
+    core::ptr::addr_of!(BUF_B) as *const u8
 }
 #[no_mangle]
 pub extern "C" fn buf_c_ptr() -> *const u8 {
-    unsafe { BUF_C.as_ptr() }
+    core::ptr::addr_of!(BUF_C) as *const u8
 }
 
 #[inline(always)]
@@ -81,8 +81,8 @@ fn write_rgba(buf: &mut [u8], i: usize, r: f32, g: f32, b: f32, a: f32) {
 
 fn normal_from_height(size: usize, strength: f32) {
     unsafe {
-        let h = &HEIGHT;
-        let out = &mut BUF_B;
+        let h = core::slice::from_raw_parts(core::ptr::addr_of!(HEIGHT) as *const f32, MAX_PIX);
+        let out = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_B) as *mut u8, MAX_RGBA);
         let s = size as i32;
         for y in 0..size {
             let ym = ((y as i32 - 1).rem_euclid(s)) as usize * size;
@@ -121,7 +121,7 @@ pub extern "C" fn gen_snow(size: usize) {
                 HEIGHT[row + x] = n + grain * 0.04;
                 let sparkle = if hash_f(x as i32, y as i32, 2) > 0.992 { 18.0 } else { 0.0 };
                 let k = 218.0 + n * 30.0 + sparkle;
-                write_rgba(&mut BUF_A, row + x, k - 6.0, k - 1.0, k + 6.0, 255.0);
+                write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, k - 6.0, k - 1.0, k + 6.0, 255.0);
             }
         }
     }
@@ -148,7 +148,7 @@ pub extern "C" fn gen_road(size: usize) {
                 let a = 56.0 + n * 22.0 - clear * 14.0 + g;
                 let s = 190.0 + n * 44.0;
                 write_rgba(
-                    &mut BUF_A,
+                    core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA),
                     row + x,
                     a + (s - a) * snow,
                     a + 3.0 + (s + 4.0 - a - 3.0) * snow,
@@ -157,7 +157,7 @@ pub extern "C" fn gen_road(size: usize) {
                 );
                 HEIGHT[row + x] = snow * 0.5 + hash_f(x as i32, y as i32, 5) * 0.09 - clear * 0.12;
                 let rk = if clear > 0.3 && snow < 0.3 { 95.0 + n * 60.0 } else { 225.0 };
-                write_rgba(&mut BUF_C, row + x, rk, rk, rk, 255.0);
+                write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_C) as *mut u8, MAX_RGBA), row + x, rk, rk, rk, 255.0);
             }
         }
     }
@@ -181,9 +181,9 @@ pub extern "C" fn gen_brick(size: usize, br: f32, bg: f32, bb: f32) {
                     + fbm(u, v, 8, 3, 2) * 34.0 - 17.0
                     + hash_f(x as i32, y as i32, 8) * 14.0 - 7.0;
                 if gap {
-                    write_rgba(&mut BUF_A, row + x, 165.0 + k * 0.3, 158.0 + k * 0.3, 150.0 + k * 0.3, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 165.0 + k * 0.3, 158.0 + k * 0.3, 150.0 + k * 0.3, 255.0);
                 } else {
-                    write_rgba(&mut BUF_A, row + x, br + k, bg + k * 0.8, bb + k * 0.6, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, br + k, bg + k * 0.8, bb + k * 0.6, 255.0);
                 }
             }
         }
@@ -222,10 +222,10 @@ pub extern "C" fn gen_plank(size: usize) {
                 let p = (u * 10.0).floor() as i32;
                 let gap = (u * 10.0).fract() < 0.06;
                 if gap {
-                    write_rgba(&mut BUF_A, row + x, 40.0, 28.0, 20.0, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 40.0, 28.0, 20.0, 255.0);
                 } else {
                     let k = hash_f(p, 1, 6) * 30.0 - 15.0 + fbm(u, v * 0.15, 32, 3, 12) * 50.0 - 25.0;
-                    write_rgba(&mut BUF_A, row + x, 126.0 + k, 86.0 + k * 0.8, 56.0 + k * 0.6, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 126.0 + k, 86.0 + k * 0.8, 56.0 + k * 0.6, 255.0);
                 }
             }
         }
@@ -247,11 +247,11 @@ pub extern "C" fn gen_stone(size: usize) {
                 let bx = u * 6.0 + off;
                 let gap = gap_v || bx.fract() < 0.07;
                 if gap {
-                    write_rgba(&mut BUF_A, row + x, 92.0, 94.0, 100.0, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 92.0, 94.0, 100.0, 255.0);
                 } else {
                     let k = hash_f((bx.floor() as i32).rem_euclid(6), row_i, 9) * 40.0 - 20.0
                         + fbm(u, v, 8, 4, 14) * 50.0 - 25.0;
-                    write_rgba(&mut BUF_A, row + x, 140.0 + k, 142.0 + k, 148.0 + k, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 140.0 + k, 142.0 + k, 148.0 + k, 255.0);
                 }
             }
         }
@@ -278,7 +278,7 @@ pub extern "C" fn gen_shingle(size: usize, br: f32, bg: f32, bb: f32) {
                 let k = tile_var + vf * 28.0 - 14.0 - if gap { 32.0 } else { 0.0 } + fbm(u, v, 8, 3, 4) * 20.0 - 10.0;
                 let f = ((fbm(u, v, 4, 4, 40) - 0.55) * 4.0).clamp(0.0, 1.0);
                 write_rgba(
-                    &mut BUF_A,
+                    core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA),
                     row + x,
                     br + k + hue_shift + (225.0 - br) * f,
                     bg + k - hue_shift * 0.4 + (232.0 - bg) * f,
@@ -307,14 +307,14 @@ pub extern "C" fn gen_paving(size: usize) {
                 let gap = gap_v || bx.fract() < 0.08;
                 if gap {
                     HEIGHT[row + x] = 0.0;
-                    write_rgba(&mut BUF_A, row + x, 66.0, 70.0, 78.0, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 66.0, 70.0, 78.0, 255.0);
                 } else {
                     let n = fbm(u, v, 10, 3, 27);
                     HEIGHT[row + x] = 0.65 + n * 0.2;
                     let tv = (hash_f(tx, row_i, 19) - 0.5) * 38.0;
                     let warm = (hash_f(tx, row_i, 23) - 0.5) * 18.0;
                     let k = n * 22.0 - 11.0;
-                    write_rgba(&mut BUF_A, row + x, 118.0 + tv + warm + k, 118.0 + tv + k, 124.0 + tv - warm * 0.6 + k, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 118.0 + tv + warm + k, 118.0 + tv + k, 124.0 + tv - warm * 0.6 + k, 255.0);
                 }
             }
         }
@@ -337,9 +337,9 @@ pub extern "C" fn gen_peeling(size: usize) {
                 HEIGHT[row + x] = (if flake > 0.52 { 0.8 } else { 0.2 }) + edge + g_raw * 0.12;
                 let grain = g_raw * 24.0 - 12.0;
                 if flake > 0.52 {
-                    write_rgba(&mut BUF_A, row + x, 192.0 + grain * 0.5, 198.0 + grain * 0.5, 206.0 + grain * 0.5, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 192.0 + grain * 0.5, 198.0 + grain * 0.5, 206.0 + grain * 0.5, 255.0);
                 } else {
-                    write_rgba(&mut BUF_A, row + x, 98.0 + grain, 74.0 + grain * 0.8, 56.0 + grain * 0.6, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 98.0 + grain, 74.0 + grain * 0.8, 56.0 + grain * 0.6, 255.0);
                 }
             }
         }
@@ -362,9 +362,9 @@ pub extern "C" fn gen_rock(size: usize) {
                 let h = (ridge * 0.85 + crack).clamp(0.0, 1.0);
                 HEIGHT[row + x] = h;
                 let k = 118.0 + (f - 0.5) * 150.0;
-                write_rgba(&mut BUF_A, row + x, k - 4.0, k, k + 9.0, 255.0);
+                write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, k - 4.0, k, k + 9.0, 255.0);
                 let d = h * 255.0;
-                write_rgba(&mut BUF_C, row + x, d, d, d, 255.0);
+                write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_C) as *mut u8, MAX_RGBA), row + x, d, d, d, 255.0);
             }
         }
     }
@@ -383,7 +383,7 @@ pub extern "C" fn gen_ice(size: usize) {
                 let n = fbm(u, v, 4, 5, 50);
                 let crack = if (fbm(u, v, 5, 3, 61) - 0.5).abs() < 0.008 { 70.0 } else { 0.0 };
                 let f = (n - 0.55).max(0.0) * 260.0;
-                write_rgba(&mut BUF_A, row + x, 92.0 + f + crack, 128.0 + f + crack, 156.0 + f + crack, 255.0);
+                write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 92.0 + f + crack, 128.0 + f + crack, 156.0 + f + crack, 255.0);
             }
         }
     }
@@ -418,9 +418,9 @@ pub extern "C" fn gen_awning(size: usize) {
                 let n = fbm(u, v, 8, 3, 21) * 28.0 - 14.0;
                 HEIGHT[row + x] = fbm(u, v, 32, 2, 22);
                 if stripe {
-                    write_rgba(&mut BUF_A, row + x, 168.0 + n, 40.0 + n * 0.6, 36.0 + n * 0.6, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 168.0 + n, 40.0 + n * 0.6, 36.0 + n * 0.6, 255.0);
                 } else {
-                    write_rgba(&mut BUF_A, row + x, 232.0 + n, 220.0 + n, 198.0 + n, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 232.0 + n, 220.0 + n, 198.0 + n, 255.0);
                 }
             }
         }
@@ -440,11 +440,11 @@ pub extern "C" fn gen_candy(size: usize) {
                 let diag = (u * 10.0 + v * 2.0).rem_euclid(1.0);
                 let n = fbm(u, v, 8, 2, 101) * 14.0 - 7.0;
                 if diag < 0.44 {
-                    write_rgba(&mut BUF_A, row + x, 210.0 + n, 28.0 + n * 0.5, 34.0 + n * 0.5, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 210.0 + n, 28.0 + n * 0.5, 34.0 + n * 0.5, 255.0);
                 } else if diag > 0.5 && diag < 0.57 {
-                    write_rgba(&mut BUF_A, row + x, 195.0 + n, 48.0 + n * 0.5, 48.0 + n * 0.5, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 195.0 + n, 48.0 + n * 0.5, 48.0 + n * 0.5, 255.0);
                 } else {
-                    write_rgba(&mut BUF_A, row + x, 244.0 + n * 0.4, 240.0 + n * 0.4, 236.0 + n * 0.4, 255.0);
+                    write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, 244.0 + n * 0.4, 240.0 + n * 0.4, 236.0 + n * 0.4, 255.0);
                 }
             }
         }
@@ -474,7 +474,7 @@ pub extern "C" fn gen_brush(w: usize, h: usize) {
                 }
                 let edge = (1.0 - (e - 0.11).abs() / 0.07).max(0.0);
                 let k = (1.0 - edge * 0.4 + (fbm(u, v, 5, 4, 77) - 0.5) * 0.9 + (bristle - 0.5) * 0.8).clamp(0.0, 1.0) * 255.0;
-                write_rgba(&mut BUF_A, row + x, k, k, k, a * (0.85 + edge * 0.15) * 255.0);
+                write_rgba(core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(BUF_A) as *mut u8, MAX_RGBA), row + x, k, k, k, a * (0.85 + edge * 0.15) * 255.0);
             }
         }
     }

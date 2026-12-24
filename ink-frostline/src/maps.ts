@@ -10,6 +10,7 @@ import {
   buildShippingContainer, buildSnowman, buildStoneLantern, buildTeaHouse, buildTorii,
   buildWarehouse, buildWell, lightPool,
 } from './assets';
+import { buildCampus, type Campus } from './campus';
 
 export interface MapDef {
   id: number;
@@ -31,6 +32,7 @@ export interface BuiltMap {
   smoke: THREE.Vector3[];
   checkpoints: Checkpoint[];
   steam: CircleArea[];
+  campus?: Campus;
 }
 
 export const MAP_DEFS: MapDef[] = [
@@ -39,6 +41,7 @@ export const MAP_DEFS: MapDef[] = [
   { id: 2, name: 'Mountain Pass', radius: 80, desc: 'Winding cliffside loop with wooden bridges, tunnel arch & guard rails.', hazardNote: 'Falling boulders hazard OFF (pending approval)', gripMul: 0.94 },
   { id: 3, name: 'Night Harbour', radius: 108, desc: 'Solid stone quay & timber piers around a walled boat slip, lighthouse, warehouses, cargo crane & calm dark water.', hazardNote: 'Solid sea walls • No driving on water', gripMul: 0.90 },
   { id: 4, name: 'Hot Spring Festival', radius: 200, desc: 'Snow-dusted onsen town around a great vermilion shrine: 8 numbered torii checkpoints, steaming rock pools, paper lanterns, pagoda, red bridge & festival stalls.', hazardNote: 'Steam melts trails & hides cars for a moment • 8 checkpoints', gripMul: 0.95 },
+  { id: 5, name: 'IIIT Una Campus', radius: 600, desc: 'The Saloh campus at real size under snow: main gate, admin and academic blocks, three hostels & sports grounds. 6-player trail combat with fair spaced starts.', hazardNote: '1.2 km campus • 6 fair spawn points • Normal combat', gripMul: 1.0 },
 ];
 
 function numberGateTexture(num: number): THREE.CanvasTexture {
@@ -103,7 +106,7 @@ function worldUV(g: THREE.BufferGeometry, tile: number) {
 }
 
 /** Merges all static scenery that shares a material, which keeps draw calls low. */
-function bake(group: THREE.Group) {
+export function bake(group: THREE.Group) {
   group.updateMatrixWorld(true);
   const bins = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const meshes: THREE.Mesh[] = [];
@@ -149,6 +152,7 @@ function snowBanks(points: [number, number][], parent: THREE.Group, detail = 2) 
 
 export function buildMap(mapId: number, scene: THREE.Scene): BuiltMap {
   const def = MAP_DEFS[mapId] ?? MAP_DEFS[0]!;
+  if (mapId === 5) return buildCampus(def, scene);
   const r = def.radius;
   const group = new THREE.Group();
   const landmarks: CircleArea[] = [];

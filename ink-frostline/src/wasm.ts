@@ -22,6 +22,11 @@ interface RustCoreExports {
   gen_candy: (size: number) => void;
   gen_brush: (w: number, h: number) => void;
   sim_out_ptr: () => number;
+  trail_buf_ptr: () => number;
+  cricket_poly_ptr: () => number;
+  sim_set_cricket_bounds: (x0: number, x1: number, z0: number, z1: number, count: number, depth: number, ramp: number) => void;
+  sim_cricket_height_at: (x: number, z: number) => number;
+  sim_check_trail_hit_buf: (px: number, pz: number, hitR: number, count: number) => number;
   sim_step_driver: (
     dt: number, x: number, z: number, angle: number, speed: number,
     steer: number, spin: number, reverseHold: number, hp: number,
@@ -80,4 +85,44 @@ export function simStepDriverWasm(
     turn, gas, specSpeed, specLock, boostActive ? 1 : 0, weather, ice ? 1 : 0, mapGrip, arenaR,
   );
   return new Float32Array(c.memory.buffer, c.sim_out_ptr(), 11);
+}
+
+/** Upload the campus cricket bowl polygon once into Rust/WASM linear memory. */
+export function setCricketBoundsWasm(
+  poly: readonly (readonly [number, number])[],
+  x0: number, x1: number, z0: number, z1: number, depth: number, ramp: number,
+): void {
+  const c = core;
+  if (!c) return;
+  const n = Math.min(16, poly.length);
+  const view = new Float32Array(c.memory.buffer, c.cricket_poly_ptr(), n * 2);
+  for (let i = 0; i < n; i++) {
+    view[i * 2] = poly[i]![0];
+    view[i * 2 + 1] = poly[i]![1];
+  }
+  c.sim_set_cricket_bounds(x0, x1, z0, z1, n, depth, ramp);
+}
+
+/** Fast Rust/WASM cricket-bowl height sampling (exact point-in-polygon + smoothstep). */
+export function cricketHeightAtWasm(x: number, z: number): number | null {
+  return core ? core.sim_cricket_height_at(x, z) : null;
+}
+
+/** Fast zero-allocation batch trail collision check in Rust/WASM. */
+export function checkTrailHitWasm(
+  px: number,
+  pz: number,
+  hitR: number,
+  trail: readonly { x: number; z: number }[],
+): boolean {
+  const c = core;
+  if (!c || trail.length === 0) return false;
+  const n = Math.min(1024, trail.length);
+  const view = new Float32Array(c.memory.buffer, c.trail_buf_ptr(), n * 2);
+  for (let i = 0; i < n; i++) {
+    const pt = trail[i]!;
+    view[i * 2] = pt.x;
+    view[i * 2 + 1] = pt.z;
+  }
+  return c.sim_check_trail_hit_buf(px, pz, hitR, n) !== 0;
 }
