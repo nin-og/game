@@ -455,6 +455,8 @@ export function bootGame() {
     await new Promise(r => requestAnimationFrame(() => r(null)));
 
     matchTime = 0; phase = 0; stepTime = aiCount === 3 ? 27 : 21;
+    autoGas = false;
+    document.getElementById('t-gas')?.classList.remove('pressed');
     const total = testDriveMode ? 1 : (currentMap.campus ? 6 : aiCount + 1);
     const r = currentMap.def.radius * 0.56;
     const palette = TRAIL_COLORS.filter(c => c.toLowerCase() !== selectedTrailColor.toLowerCase());
@@ -535,6 +537,7 @@ export function bootGame() {
   const keys = new Set<string>();
   const touchIn = { left: false, right: false, gas: false, back: false };
   let touchSteer = 0; // smooth analog ramp for mobile steering (prevents twitchy snap wobble)
+  let autoGas = false; // sticky cruise-gas on mobile: tap GAS once to stay accelerating, BRK turns it off
   const menuBtns = () => Array.from(document.querySelectorAll<HTMLButtonElement>('#scr-menu .ie-menu-nav .gbtn'));
   let menuIdx = 0;
   const setMenuFocus = (idx: number) => {
@@ -626,8 +629,42 @@ export function bootGame() {
   };
   bindHold('t-left', 'left');
   bindHold('t-right', 'right');
-  bindHold('t-gas', 'gas');
-  bindHold('t-back', 'back');
+  // Sticky cruise-gas: tapping GAS latches autoGas ON until BRK is pressed
+  const tGasEl = document.getElementById('t-gas');
+  const tBackEl = document.getElementById('t-back');
+  const syncGasVisual = () => { tGasEl?.classList.toggle('pressed', autoGas || touchIn.gas); };
+  if (tGasEl) {
+    tGasEl.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      audio.unlock();
+      autoGas = true;
+      touchIn.gas = true;
+      syncGasVisual();
+    });
+    const endGas = () => { touchIn.gas = false; syncGasVisual(); };
+    tGasEl.addEventListener('pointerup', endGas);
+    tGasEl.addEventListener('pointercancel', endGas);
+  }
+  if (tBackEl) {
+    const activeBrk = new Set<number>();
+    const syncBrk = () => {
+      touchIn.back = activeBrk.size > 0;
+      tBackEl.classList.toggle('pressed', touchIn.back);
+    };
+    tBackEl.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      audio.unlock();
+      autoGas = false;
+      syncGasVisual();
+      activeBrk.add(e.pointerId);
+      tBackEl.setPointerCapture?.(e.pointerId);
+      syncBrk();
+    });
+    const endBrk = (e: PointerEvent) => { activeBrk.delete(e.pointerId); syncBrk(); };
+    tBackEl.addEventListener('pointerup', endBrk);
+    tBackEl.addEventListener('pointercancel', endBrk);
+    tBackEl.addEventListener('lostpointercapture', endBrk);
+  }
 
   const tFrost = document.getElementById('t-frost');
   const tBoost = document.getElementById('t-boost');
@@ -660,7 +697,9 @@ export function bootGame() {
         touchSteer += (touchTarget - touchSteer) * Math.min(1, dt * steerRate);
         if (Math.abs(touchSteer) < 0.01 && touchTarget === 0) touchSteer = 0;
         turn = keyTurn !== 0 ? keyTurn : touchSteer;
-        gas = ((keys.has('w') || keys.has('arrowup') || touchIn.gas) ? 1 : 0) - ((keys.has('s') || keys.has('arrowdown') || touchIn.back) ? 1 : 0);
+        const gasActive = keys.has('w') || keys.has('arrowup') || touchIn.gas || autoGas;
+        const brkActive = keys.has('s') || keys.has('arrowdown') || touchIn.back;
+        gas = (gasActive && !brkActive ? 1 : 0) - (brkActive ? 1 : 0);
       } else {
         const dec = computeAiDecision(
           d, d.ai!, dt, matchTime, drivers, pickups, traps,
@@ -1236,7 +1275,7 @@ export function bootGame() {
           const onIce = currentMap!.icePatches.some(ip => Math.hypot(me.x - ip.x, me.z - ip.z) < ip.r);
           const mapId = currentMap!.def.id;
           const surface: Surface = onIce ? 'ice' : (mapId === 1 ? 'ice' : mapId === 4 ? 'snow' : mapId === 2 ? 'gravel' : 'asphalt');
-          const gasNow = (keys.has('w') || keys.has('arrowup') || touchIn.gas) ? 1 : 0;
+          const gasNow = ((keys.has('w') || keys.has('arrowup') || touchIn.gas || autoGas) && !touchIn.back) ? 1 : 0;
           const slipNow = Math.min(1, Math.abs(me.steer) * (onIce ? 1.15 : 0.85) * Math.min(1, Math.abs(me.speed) / 14));
           audio.updateEngine(me.speed, me.boost > 0, me.alive, {
             throttle: gasNow,
