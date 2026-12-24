@@ -515,11 +515,13 @@ export function bootGame() {
     } else {
       racePhase = 'intro';
       introIndex = 0;
+      lastIntroIndex = -1;
       introTimer = 1.05;
       countdownTimer = 0;
       lastCountdownNum = -1;
     }
     setScreen('play');
+    updateHUD(true); // immediately clear any stale clock/speed/alive numbers from the previous match
   }
 
   function useAbility(d: Driver | undefined, primary: boolean) {

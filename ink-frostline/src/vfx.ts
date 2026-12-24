@@ -81,7 +81,7 @@ export class InkVfx {
     mesh.position.set(x, baseY + 0.22, z);
     this.scene.add(mesh);
     this.waves.push({ mesh, age: 0, life: big ? 0.55 : 0.38, maxR: big ? 8.5 : 4.2 });
-    this.addShake(big ? 0.85 : 0.28);
+    // Do NOT shake the player's camera from global/distant AI bursts (pickups, boosts, eliminations across the map)
   }
 
   spawnWheelSpray(x: number, z: number, angle: number, speed: number, steer: number, boost: boolean, baseY = 0) {
