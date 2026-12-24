@@ -1087,14 +1087,14 @@ export function bootGame() {
   }
 
   // Main menu 3 buttons: PLAY -> maps -> mode -> play_car -> loading -> race, GARAGE -> cars, SETTINGS -> pause
-  $('btn-play-now').onclick = () => { audio.unlock(); audio.play('confirm'); setScreen('maps'); };
-  $('btn-cars').onclick = () => { audio.unlock(); audio.play('transition'); setScreen('cars'); };
+  $('btn-play-now').onclick = () => { audio.unlock(); void lockLandscape(); audio.play('confirm'); setScreen('maps'); };
+  $('btn-cars').onclick = () => { audio.unlock(); void lockLandscape(); audio.play('transition'); setScreen('cars'); };
   $('btn-map-next').onclick = () => { audio.unlock(); audio.play('confirm'); setScreen('mode'); };
   $('btn-map-back').onclick = () => { audio.play('transition'); setScreen('menu'); };
   $('btn-mode-back').onclick = () => { audio.play('transition'); setScreen('maps'); };
   $('btn-mode-next').onclick = () => { audio.play('confirm'); setScreen('play_car'); };
   $('btn-pcar-back').onclick = () => { audio.play('transition'); setScreen('mode'); };
-  $('btn-launch-race').onclick = () => { void startMatch(false); };
+  $('btn-launch-race').onclick = () => { void lockLandscape(); void startMatch(false); };
   $('btn-map-glb').onclick = async () => {
     await rebuildWorld(selectedMap);
     if (!currentMap) return;

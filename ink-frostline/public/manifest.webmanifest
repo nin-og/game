@@ -1,0 +1,9 @@
+{
+  "name": "FROSTLINE",
+  "short_name": "FROSTLINE",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#060818",
+  "theme_color": "#060818"
+}
