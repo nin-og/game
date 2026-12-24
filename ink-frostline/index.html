@@ -53,9 +53,10 @@
   <button class="review-fab" id="btn-review-open" type="button">★ REVIEW</button>
 </div>
 
-<!-- REVIEW MODAL (zero database — sends directly to your email via formsubmit.io) -->
+<!-- REVIEW MODAL (zero database — submits cleanly to formsubmit.io via hidden iframe, no CORS error!) -->
 <div class="screen wiz-screen hidden" id="scr-review">
-  <form class="review-modal" id="review-form" action="https://formsubmit.io/f/92913396-a141-4bfa-a055-1b33ec177683" method="POST">
+  <iframe name="review-sink" id="review-sink" hidden></iframe>
+  <form class="review-modal" id="review-form" action="https://formsubmit.io/f/92913396-a141-4bfa-a055-1b33ec177683" method="POST" target="review-sink">
     <div class="review-head">
       <h2>SEND A REVIEW</h2>
       <button class="ie-back" id="btn-review-close" type="button">✕</button>

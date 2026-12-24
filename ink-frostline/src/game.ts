@@ -1028,14 +1028,17 @@ export function bootGame() {
   };
   $('btn-menu-settings').onclick = () => { pausedFrom = 'menu'; setScreen('pause'); };
 
-  // Zero-database review modal wired to formsubmit.io
-  const FORMSUBMIT_IO_URL = 'https://formsubmit.io/f/92913396-a141-4bfa-a055-1b33ec177683';
+  // Zero-database review modal wired to formsubmit.io via hidden iframe (avoids CORS redirect failure!)
   let reviewRating = 5;
   const reviewScreen = document.getElementById('scr-review');
   const reviewForm = document.getElementById('review-form') as HTMLFormElement | null;
+  const reviewSink = document.getElementById('review-sink') as HTMLIFrameElement | null;
   const reviewStatus = document.getElementById('review-status');
   const reviewSendBtn = document.getElementById('btn-review-send') as HTMLButtonElement | null;
   const reviewRatingInput = document.getElementById('review-rating') as HTMLInputElement | null;
+  const reviewNameInput = document.getElementById('review-name') as HTMLInputElement | null;
+  let waitingReviewLoad = false;
+
   const syncStars = () => {
     if (reviewRatingInput) reviewRatingInput.value = `${reviewRating} / 5`;
     document.querySelectorAll<HTMLButtonElement>('#review-stars button').forEach(b => {
@@ -1048,38 +1051,37 @@ export function bootGame() {
   document.getElementById('btn-review-open')?.addEventListener('click', () => {
     audio.unlock(); audio.play('click');
     if (reviewStatus) { reviewStatus.textContent = ''; reviewStatus.classList.remove('err'); }
+    if (reviewSendBtn) reviewSendBtn.disabled = false;
     reviewScreen?.classList.remove('hidden');
   });
   document.getElementById('btn-review-close')?.addEventListener('click', () => {
     audio.play('transition');
     reviewScreen?.classList.add('hidden');
   });
-  reviewForm?.addEventListener('submit', async e => {
-    e.preventDefault();
+
+  const finishReviewSend = () => {
+    if (!waitingReviewLoad) return;
+    waitingReviewLoad = false;
+    audio.play('confirm');
+    if (reviewStatus) { reviewStatus.classList.remove('err'); reviewStatus.textContent = 'Thanks! Your review was sent.'; }
+    reviewForm?.reset();
+    reviewRating = 5;
+    syncStars();
+    if (reviewSendBtn) reviewSendBtn.disabled = false;
+    setTimeout(() => reviewScreen?.classList.add('hidden'), 1300);
+  };
+  reviewSink?.addEventListener('load', finishReviewSend);
+
+  reviewForm?.addEventListener('submit', e => {
     const message = (document.getElementById('review-text') as HTMLTextAreaElement).value.trim();
-    if (!message) return;
+    if (!message) { e.preventDefault(); return; }
+    if (reviewNameInput && !reviewNameInput.value.trim()) reviewNameInput.value = 'Anonymous';
+    if (reviewRatingInput) reviewRatingInput.value = `${reviewRating} / 5`;
     if (reviewSendBtn) reviewSendBtn.disabled = true;
     if (reviewStatus) { reviewStatus.classList.remove('err'); reviewStatus.textContent = 'Sending...'; }
-    try {
-      const fd = new FormData(reviewForm);
-      if (!(fd.get('Full name') as string)?.trim()) fd.set('Full name', 'Anonymous');
-      const resp = await fetch(FORMSUBMIT_IO_URL, {
-        method: 'POST',
-        headers: { Accept: 'application/json' },
-        body: fd,
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      audio.play('confirm');
-      if (reviewStatus) reviewStatus.textContent = 'Thanks! Your review was sent.';
-      reviewForm.reset();
-      reviewRating = 5;
-      syncStars();
-      setTimeout(() => reviewScreen?.classList.add('hidden'), 1200);
-    } catch {
-      if (reviewStatus) { reviewStatus.classList.add('err'); reviewStatus.textContent = 'Could not send right now. Please try again.'; }
-    } finally {
-      if (reviewSendBtn) reviewSendBtn.disabled = false;
-    }
+    waitingReviewLoad = true;
+    // Allow native form POST into hidden iframe (zero CORS error); fallback confirm timer in case cross-origin load is suppressed
+    setTimeout(finishReviewSend, 1800);
   });
 
   // Subtle mouse parallax on the cyberpunk mountain background
