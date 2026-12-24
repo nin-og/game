@@ -112,7 +112,7 @@ export class InkVfx {
     }
   }
 
-  update(dt: number, camera: THREE.Camera) {
+  update(dt: number, _camera: THREE.Camera) {
     const d = this.dummy;
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i]!;
@@ -167,11 +167,23 @@ export class InkVfx {
     }
 
     if (this.shake > 0.01) {
-      camera.position.x += (Math.random() - 0.5) * this.shake;
-      camera.position.y += (Math.random() - 0.5) * this.shake * 0.5;
-      this.shake *= Math.exp(-dt * 12);
+      this.shake *= Math.exp(-dt * 14);
     } else {
       this.shake = 0;
     }
+  }
+
+  /** Returns a non-destructive screen-shake offset so camera lerp never feeds shake back into itself. */
+  getShakeOffset(out: THREE.Vector3): THREE.Vector3 {
+    if (this.shake > 0.01) {
+      out.set(
+        (Math.random() - 0.5) * this.shake,
+        (Math.random() - 0.5) * this.shake * 0.45,
+        0,
+      );
+    } else {
+      out.set(0, 0, 0);
+    }
+    return out;
   }
 }
