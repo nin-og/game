@@ -534,6 +534,7 @@ export function bootGame() {
 
   const keys = new Set<string>();
   const touchIn = { left: false, right: false, gas: false, back: false };
+  let touchSteer = 0; // smooth analog ramp for mobile steering (prevents twitchy snap wobble)
   const menuBtns = () => Array.from(document.querySelectorAll<HTMLButtonElement>('#scr-menu .ie-menu-nav .gbtn'));
   let menuIdx = 0;
   const setMenuFocus = (idx: number) => {
@@ -594,8 +595,12 @@ export function bootGame() {
     // Attempt automatic fullscreen + landscape orientation lock on first user interaction
     addEventListener('pointerdown', () => { void lockLandscape(); }, { once: true });
     document.getElementById('btn-lock-land')?.addEventListener('click', () => { void lockLandscape(); });
-    // Cap pixel ratio on mobile/tablet to keep frame rates silky smooth
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
+    // Smooth mobile defaults: capped 1x pixel ratio + light graphics for locked 60 FPS (user can raise in Settings)
+    quality = 'low';
+    world.setQuality('low');
+    const qBtn = document.getElementById('btn-quality');
+    if (qBtn) qBtn.textContent = 'QUALITY: LOW';
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.0));
   }
 
   // Multi-touch pointerId sets so steer + gas + brake + power-ups all work simultaneously
@@ -648,7 +653,13 @@ export function bootGame() {
 
       let turn = 0, gas = 0;
       if (d.id === 0) {
-        turn = ((keys.has('d') || keys.has('arrowright') || touchIn.right) ? 1 : 0) - ((keys.has('a') || keys.has('arrowleft') || touchIn.left) ? 1 : 0);
+        const keyTurn = ((keys.has('d') || keys.has('arrowright')) ? 1 : 0) - ((keys.has('a') || keys.has('arrowleft')) ? 1 : 0);
+        const touchTarget = (touchIn.right ? 1 : 0) - (touchIn.left ? 1 : 0);
+        // Smooth analog ramp for touch steering so mobile taps carve smoothly instead of shaking
+        const steerRate = touchTarget !== 0 ? 7.5 : 11.0;
+        touchSteer += (touchTarget - touchSteer) * Math.min(1, dt * steerRate);
+        if (Math.abs(touchSteer) < 0.01 && touchTarget === 0) touchSteer = 0;
+        turn = keyTurn !== 0 ? keyTurn : touchSteer;
         gas = ((keys.has('w') || keys.has('arrowup') || touchIn.gas) ? 1 : 0) - ((keys.has('s') || keys.has('arrowdown') || touchIn.back) ? 1 : 0);
       } else {
         const dec = computeAiDecision(
@@ -672,13 +683,13 @@ export function bootGame() {
       d.x = out[0]!; d.z = out[1]!; d.angle = out[2]!; d.speed = out[3]!;
       d.steer = out[4]!; d.spin = out[5]!; d.reverseHold = out[6]!; d.hp = out[7]!;
       d.reverse = out[8]! > 0.5; d.braking = out[9]! > 0.5;
-      if (out[10]! > 0.5 && d.id === 0) { audio.play('impact', 0.45); vfx.addShake(0.28); }
+      if (out[10]! > 0.5 && d.id === 0) { audio.play('impact', 0.45); vfx.addShake(0.14); }
       if (map.campus) {
         if (map.campus.push(d, 1.65)) {
           d.speed *= 0.62;
           // Wall/building bumps never self-eliminate a car (only enemy trails kill)
           d.hp = Math.max(25, d.hp - 2);
-          if (d.id === 0) { audio.play('impact', 0.45); vfx.addShake(0.18); }
+          if (d.id === 0) { audio.play('impact', 0.45); vfx.addShake(0.10); }
         }
       } else {
         for (const l of map.landmarks) {
@@ -686,7 +697,7 @@ export function bootGame() {
           if (dd < minD && dd > 0.001) {
             d.x = l.x + dx / dd * minD; d.z = l.z + dz / dd * minD;
             d.speed *= 0.60; d.hp = Math.max(25, d.hp - 2);
-            if (d.id === 0) { audio.play('impact', 0.52); vfx.addShake(0.2); }
+            if (d.id === 0) { audio.play('impact', 0.52); vfx.addShake(0.12); }
           }
         }
       }
@@ -1116,6 +1127,8 @@ export function bootGame() {
   let camHeading = 0, camHeight = 5.6, following = false;
   const focus = new THREE.Vector3();
   const camGoal = new THREE.Vector3();
+  const camLook = new THREE.Vector3();
+  const camLookGoal = new THREE.Vector3();
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
@@ -1210,12 +1223,12 @@ export function bootGame() {
           world.setHeadlights(me.car);
         }
       } else {
-        acc += dt;
+        acc = Math.min(acc + dt, 0.05); // cap catch-up steps so mobile frame spikes never cause stutter bursts
         while (acc >= 1 / 60 && screen === 'play') { stepSim(1 / 60); acc -= 1 / 60; }
         for (const d of drivers) {
           d.trailMesh.update(d, matchTime);
-          if (d.alive && Math.abs(d.speed) > 3 && Math.random() < dt * 16) vfx.spawnWheelSpray(d.x, d.z, d.angle, d.speed, d.steer, d.boost > 0, groundY(d.x, d.z));
-          if (d.alive && (d.braking || (Math.abs(d.steer) > 0.35 && Math.abs(d.speed) > 6)) && Math.random() < dt * 20) vfx.spawnSkid(d.x, d.z, d.angle, groundY(d.x, d.z));
+          if (d.alive && Math.abs(d.speed) > 3 && Math.random() < dt * (isTouchDevice ? 8 : 16)) vfx.spawnWheelSpray(d.x, d.z, d.angle, d.speed, d.steer, d.boost > 0, groundY(d.x, d.z));
+          if (d.alive && (d.braking || (Math.abs(d.steer) > 0.35 && Math.abs(d.speed) > 6)) && Math.random() < dt * (isTouchDevice ? 10 : 20)) vfx.spawnSkid(d.x, d.z, d.angle, groundY(d.x, d.z));
         }
         for (const p of pickups) { p.mesh.rotation.y = t * 2.2; p.mesh.position.y = groundY(p.x, p.z) + 1.3 + Math.sin(t * 3 + p.x) * 0.25; }
         const me = drivers[0];
@@ -1232,16 +1245,27 @@ export function bootGame() {
             surface,
           });
           const fx = Math.cos(me.angle), fz = Math.sin(me.angle);
-          if (!following) { camHeading = me.angle; following = true; }
-          camHeading += Math.atan2(Math.sin(me.angle - camHeading), Math.cos(me.angle - camHeading)) * Math.min(1, dt * 4);
+          const meY = groundY(me.x, me.z);
+          if (!following) {
+            camHeading = me.angle;
+            camLook.set(me.x + fx * 5, meY + 1.2, me.z + fz * 5);
+            camera.position.set(me.x - fx * 11.5, meY + 5.6, me.z - fz * 11.5);
+            following = true;
+          }
+          // Frame-rate independent exponential smoothing eliminates car/camera jitter on 30-120Hz screens
+          const headK = 1 - Math.exp(-5.5 * dt);
+          camHeading += Math.atan2(Math.sin(me.angle - camHeading), Math.cos(me.angle - camHeading)) * headK;
           const cx = me.x - Math.cos(camHeading) * 11.5, cz = me.z - Math.sin(camHeading) * 11.5;
           const blocked = currentMap!.landmarks.some(l => Math.hypot(cx - l.x, cz - l.z) < l.r + 1.5);
-          camHeight += ((blocked ? 11 : 5.6) - camHeight) * Math.min(1, dt * 3);
-          const meY = groundY(me.x, me.z);
+          camHeight += ((blocked ? 10.2 : 5.6) - camHeight) * (1 - Math.exp(-4.0 * dt));
           const camGY = groundY(cx, cz);
+          camGoal.set(cx, Math.max(meY + camHeight, camGY + 2.4), cz);
+          const posK = 1 - Math.exp(-10.0 * dt);
+          camera.position.lerp(camGoal, posK);
           const lookX = me.x + fx * 5, lookZ = me.z + fz * 5;
-          camera.position.set(cx, Math.max(meY + camHeight, camGY + 2.4), cz);
-          camera.lookAt(lookX, groundY(lookX, lookZ) + 1.2, lookZ);
+          camLookGoal.set(lookX, groundY(lookX, lookZ) + 1.2, lookZ);
+          camLook.lerp(camLookGoal, 1 - Math.exp(-12.0 * dt));
+          camera.lookAt(camLook);
           const baseFov = innerWidth < innerHeight ? 72 : 56;
           const targetFov = me.boost > 0 ? baseFov + 9 : baseFov;
           if (Math.abs(camera.fov - targetFov) > 0.05) {
