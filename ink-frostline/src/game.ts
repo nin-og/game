@@ -554,8 +554,18 @@ export function bootGame() {
     btns.forEach((b, i) => b.classList.toggle('selected', i === menuIdx));
   };
 
+  const isReviewOpen = () => !document.getElementById('scr-review')?.classList.contains('hidden');
+
   addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
+    // Keep all menu/game shortcuts disabled while typing inside the Review modal (Escape closes it)
+    if (isReviewOpen()) {
+      if (k === 'escape') {
+        audio.play('transition');
+        document.getElementById('scr-review')?.classList.add('hidden');
+      }
+      return;
+    }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].includes(k)) e.preventDefault();
     keys.add(k);
     if (screen === 'menu') {
@@ -1018,13 +1028,16 @@ export function bootGame() {
   };
   $('btn-menu-settings').onclick = () => { pausedFrom = 'menu'; setScreen('pause'); };
 
-  // Zero-database review modal (replace YOUR_EMAIL_HERE with your real email to receive reviews via FormSubmit)
-  const REVIEW_EMAIL = 'nitinmishra.professional@gmail.com';
+  // Zero-database review modal wired to formsubmit.io
+  const FORMSUBMIT_IO_URL = 'https://formsubmit.io/f/92913396-a141-4bfa-a055-1b33ec177683';
   let reviewRating = 5;
   const reviewScreen = document.getElementById('scr-review');
+  const reviewForm = document.getElementById('review-form') as HTMLFormElement | null;
   const reviewStatus = document.getElementById('review-status');
   const reviewSendBtn = document.getElementById('btn-review-send') as HTMLButtonElement | null;
+  const reviewRatingInput = document.getElementById('review-rating') as HTMLInputElement | null;
   const syncStars = () => {
+    if (reviewRatingInput) reviewRatingInput.value = `${reviewRating} / 5`;
     document.querySelectorAll<HTMLButtonElement>('#review-stars button').forEach(b => {
       b.classList.toggle('on', Number(b.dataset.star) <= reviewRating);
     });
@@ -1041,28 +1054,26 @@ export function bootGame() {
     audio.play('transition');
     reviewScreen?.classList.add('hidden');
   });
-  document.getElementById('review-form')?.addEventListener('submit', async e => {
+  reviewForm?.addEventListener('submit', async e => {
     e.preventDefault();
-    const name = (document.getElementById('review-name') as HTMLInputElement).value.trim() || 'Anonymous';
     const message = (document.getElementById('review-text') as HTMLTextAreaElement).value.trim();
     if (!message) return;
     if (reviewSendBtn) reviewSendBtn.disabled = true;
     if (reviewStatus) { reviewStatus.classList.remove('err'); reviewStatus.textContent = 'Sending...'; }
     try {
-      const resp = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(REVIEW_EMAIL)}`, {
+      const fd = new FormData(reviewForm);
+      if (!(fd.get('Full name') as string)?.trim()) fd.set('Full name', 'Anonymous');
+      const resp = await fetch(FORMSUBMIT_IO_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          _subject: `FROSTLINE Review (${reviewRating}/5 ★)`,
-          name,
-          rating: `${reviewRating} / 5`,
-          message,
-        }),
+        headers: { Accept: 'application/json' },
+        body: fd,
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       audio.play('confirm');
       if (reviewStatus) reviewStatus.textContent = 'Thanks! Your review was sent.';
-      (document.getElementById('review-text') as HTMLTextAreaElement).value = '';
+      reviewForm.reset();
+      reviewRating = 5;
+      syncStars();
       setTimeout(() => reviewScreen?.classList.add('hidden'), 1200);
     } catch {
       if (reviewStatus) { reviewStatus.classList.add('err'); reviewStatus.textContent = 'Could not send right now. Please try again.'; }
@@ -1116,6 +1127,7 @@ export function bootGame() {
   const timeBtn = document.getElementById('btn-time');
   if (timeBtn) timeBtn.onclick = () => { audio.play('click'); cycleTimeOfDay(); };
   addEventListener('keydown', e => {
+    if (isReviewOpen()) return;
     if (e.key.toLowerCase() === 't' && !e.repeat && (screen === 'play' || screen === 'menu')) {
       cycleTimeOfDay();
     }
