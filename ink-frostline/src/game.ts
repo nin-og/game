@@ -499,6 +499,12 @@ export function bootGame() {
     setLoadProgress(84, 'SPAWNING PICKUPS...');
     const initPickups = currentMap.def.radius > 150 ? 18 : currentMap.def.radius > 100 ? 12 : 8;
     for (let i = 0; i < initPickups; i++) spawnPickup();
+    // Pre-compile every shader & GPU material while on the loading screen so newly revealed
+    // campus chunks, trees, and garden flowers NEVER cause a 0.5-1s hitch while driving!
+    setLoadProgress(92, 'PRE-COMPILING SHADERS...');
+    await new Promise(r => requestAnimationFrame(() => r(null)));
+    currentMap.group.traverse(o => { if (o.name.startsWith('tile_') || o.name === 'DirectorGarden') o.visible = true; });
+    renderer.compile(scene, camera);
     currentMap.campus?.updateVisibility(drivers[0]!.x, drivers[0]!.z, 200);
     setLoadProgress(100, 'READY');
     await new Promise(r => setTimeout(r, 140));
