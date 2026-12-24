@@ -9,6 +9,7 @@ import { checkTrailHitWasm, simStepDriverWasm, wasmHeapKB } from './wasm';
 import { computeAiDecision, createAiMemory, type AiCampusBounds, type AiMemory } from './ai';
 import { createGarage, SHOWROOM_VEHICLES } from './garage';
 import { initGarageUI } from './garage/GarageUI';
+import { initMobile } from './mobile';
 
 type Screen = 'menu' | 'maps' | 'mode' | 'play_car' | 'loading' | 'cars' | 'play' | 'pause' | 'end';
 type RacePhase = 'intro' | 'countdown' | 'go';
@@ -411,7 +412,7 @@ export function bootGame() {
     const showCyber = next === 'menu' || next === 'maps' || next === 'mode' || next === 'play_car' || next === 'loading';
     document.getElementById('cyber-bg')?.classList.toggle('hidden', !showCyber);
     document.getElementById('race-countdown')?.classList.toggle('hidden', next !== 'play' || racePhase === 'go');
-    document.getElementById('touch-ui')?.classList.toggle('active', isTouchDevice && next === 'play' && racePhase === 'go');
+    mobile.setRacingVisible(next === 'play' && racePhase === 'go');
     $('minimap-wrap').style.display = next === 'play' && racePhase === 'go' ? 'block' : 'none';
     if (next === 'menu') { $('scr-menu').classList.remove('hidden'); clearEntities(); hidePreviewCar(); }
     else if (next === 'maps') { $('scr-maps').classList.remove('hidden'); clearEntities(); hidePreviewCar(); renderMapCards(); }
@@ -456,8 +457,7 @@ export function bootGame() {
     await new Promise(r => requestAnimationFrame(() => r(null)));
 
     matchTime = 0; phase = 0; stepTime = aiCount === 3 ? 27 : 21;
-    autoGas = false;
-    document.getElementById('t-gas')?.classList.remove('pressed');
+    mobile.resetCruiseGas();
     const total = testDriveMode ? 1 : (currentMap.campus ? 6 : aiCount + 1);
     const r = currentMap.def.radius * 0.56;
     const palette = TRAIL_COLORS.filter(c => c.toLowerCase() !== selectedTrailColor.toLowerCase());
@@ -544,9 +544,7 @@ export function bootGame() {
   }
 
   const keys = new Set<string>();
-  const touchIn = { left: false, right: false, gas: false, back: false };
   let touchSteer = 0; // smooth analog ramp for mobile steering (prevents twitchy snap wobble)
-  let autoGas = false; // sticky cruise-gas on mobile: tap GAS once to stay accelerating, BRK turns it off
   const menuBtns = () => Array.from(document.querySelectorAll<HTMLButtonElement>('#scr-menu .ie-menu-nav .gbtn'));
   let menuIdx = 0;
   const setMenuFocus = (idx: number) => {
@@ -589,128 +587,23 @@ export function bootGame() {
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
-  // Beach Buggy Racing–style multi-touch controls & GUARANTEED horizontal landscape on mobile/tablet
-  const isTouchDevice = matchMedia('(any-pointer:coarse)').matches || navigator.maxTouchPoints > 0;
-  let ignoreRotate = false;
-  let forceLandscape = false;
-  const getViewSize = () =>
-    forceLandscape
-      ? { w: window.innerHeight, h: window.innerWidth }
-      : { w: window.innerWidth, h: window.innerHeight };
-
-  const syncOrientation = () => {
-    const ov = document.getElementById('rotate-overlay');
-    const isPortrait = window.innerHeight > window.innerWidth;
-    // Automatically CSS-rotate to horizontal landscape on touch devices if OS stays in portrait
-    const shouldForce = isTouchDevice && isPortrait && !ignoreRotate;
-    if (shouldForce !== forceLandscape) {
-      forceLandscape = shouldForce;
-      document.documentElement.classList.toggle('force-landscape', forceLandscape);
-      resize();
-    }
-    // Never trap the user behind a rotate popup when we're already rendering horizontally
-    if (ov) ov.classList.toggle('show', false);
-  };
-  const lockLandscape = async () => {
-    if (!isTouchDevice) return;
-    try {
-      const docEl = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
-      if (!document.fullscreenElement) {
-        if (docEl.requestFullscreen) await docEl.requestFullscreen();
-        else if (docEl.webkitRequestFullscreen) await docEl.webkitRequestFullscreen();
-      }
-      // Wait briefly for fullscreen transition to settle before calling orientation.lock
-      await new Promise(r => setTimeout(r, 120));
-      const orient = window.screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-      if (orient?.lock) await orient.lock('landscape');
-    } catch { /* OS/browser refused native lock — CSS force-landscape keeps it horizontal automatically */ }
-    setTimeout(() => { syncOrientation(); resize(); }, 180);
-    setTimeout(() => { syncOrientation(); resize(); }, 450);
-  };
+  // Clean dedicated mobile module (zero CSS body/html rotation hacks!)
+  const mobile = initMobile({
+    onUnlockAudio: () => audio.unlock(),
+    onFrost: () => useAbility(drivers[0], true),
+    onBoost: () => useAbility(drivers[0], false),
+    onResize: () => resize(),
+  });
+  const isTouchDevice = mobile.isTouch;
+  const touchIn = mobile.input;
+  const lockLandscape = () => mobile.requestLandscape();
   if (isTouchDevice) {
-    document.getElementById('btn-lock-land')?.addEventListener('click', () => { void lockLandscape(); });
-    document.getElementById('btn-skip-land')?.addEventListener('click', () => {
-      ignoreRotate = true;
-      syncOrientation();
-    });
-    addEventListener('orientationchange', () => {
-      setTimeout(() => { syncOrientation(); resize(); }, 160);
-      setTimeout(() => { syncOrientation(); resize(); }, 420);
-    });
-    addEventListener('resize', syncOrientation);
-    syncOrientation();
-    // Smooth mobile defaults: capped 1x pixel ratio + light graphics for locked 60 FPS (user can raise in Settings)
     quality = 'low';
     world.setQuality('low');
     const qBtn = document.getElementById('btn-quality');
     if (qBtn) qBtn.textContent = 'QUALITY: LOW';
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.0));
   }
-
-  // Multi-touch pointerId sets so steer + gas + brake + power-ups all work simultaneously
-  const bindHold = (id: string, key: keyof typeof touchIn) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const active = new Set<number>();
-    const sync = () => {
-      touchIn[key] = active.size > 0;
-      el.classList.toggle('pressed', active.size > 0);
-    };
-    el.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      audio.unlock();
-      active.add(e.pointerId);
-      el.setPointerCapture?.(e.pointerId);
-      sync();
-    });
-    const end = (e: PointerEvent) => { active.delete(e.pointerId); sync(); };
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
-    el.addEventListener('lostpointercapture', end);
-  };
-  bindHold('t-left', 'left');
-  bindHold('t-right', 'right');
-  // Sticky cruise-gas: tapping GAS latches autoGas ON until BRK is pressed
-  const tGasEl = document.getElementById('t-gas');
-  const tBackEl = document.getElementById('t-back');
-  const syncGasVisual = () => { tGasEl?.classList.toggle('pressed', autoGas || touchIn.gas); };
-  if (tGasEl) {
-    tGasEl.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      audio.unlock();
-      autoGas = true;
-      touchIn.gas = true;
-      syncGasVisual();
-    });
-    const endGas = () => { touchIn.gas = false; syncGasVisual(); };
-    tGasEl.addEventListener('pointerup', endGas);
-    tGasEl.addEventListener('pointercancel', endGas);
-  }
-  if (tBackEl) {
-    const activeBrk = new Set<number>();
-    const syncBrk = () => {
-      touchIn.back = activeBrk.size > 0;
-      tBackEl.classList.toggle('pressed', touchIn.back);
-    };
-    tBackEl.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      audio.unlock();
-      autoGas = false;
-      syncGasVisual();
-      activeBrk.add(e.pointerId);
-      tBackEl.setPointerCapture?.(e.pointerId);
-      syncBrk();
-    });
-    const endBrk = (e: PointerEvent) => { activeBrk.delete(e.pointerId); syncBrk(); };
-    tBackEl.addEventListener('pointerup', endBrk);
-    tBackEl.addEventListener('pointercancel', endBrk);
-    tBackEl.addEventListener('lostpointercapture', endBrk);
-  }
-
-  const tFrost = document.getElementById('t-frost');
-  const tBoost = document.getElementById('t-boost');
-  if (tFrost) tFrost.addEventListener('pointerdown', e => { e.preventDefault(); audio.unlock(); useAbility(drivers[0], true); });
-  if (tBoost) tBoost.addEventListener('pointerdown', e => { e.preventDefault(); audio.unlock(); useAbility(drivers[0], false); });
 
   function stepSim(dt: number) {
     if (!drivers.length || !currentMap) return;
@@ -738,7 +631,7 @@ export function bootGame() {
         touchSteer += (touchTarget - touchSteer) * Math.min(1, dt * steerRate);
         if (Math.abs(touchSteer) < 0.01 && touchTarget === 0) touchSteer = 0;
         turn = keyTurn !== 0 ? keyTurn : touchSteer;
-        const gasActive = keys.has('w') || keys.has('arrowup') || touchIn.gas || autoGas;
+        const gasActive = keys.has('w') || keys.has('arrowup') || touchIn.gas || touchIn.autoGas;
         const brkActive = keys.has('s') || keys.has('arrowdown') || touchIn.back;
         gas = (gasActive && !brkActive ? 1 : 0) - (brkActive ? 1 : 0);
       } else {
@@ -941,13 +834,7 @@ export function bootGame() {
     $('s-boost').textContent = me.boost > 0 ? `${me.boost.toFixed(1)}s` : me.item ? 'READY' : 'EMPTY';
     $('ab-frost').classList.toggle('spent', me.charges <= 0 || me.cool > 0);
     $('ab-boost').classList.toggle('spent', !me.item && me.boost <= 0);
-    // Sync Beach Buggy mobile circular power-up buttons
-    const tFrostCnt = document.getElementById('t-frost-cnt');
-    const tBoostLbl = document.getElementById('t-boost-lbl');
-    if (tFrostCnt) tFrostCnt.textContent = me.cool > 0 ? `${me.cool.toFixed(1)}s` : `×${me.charges}`;
-    if (tBoostLbl) tBoostLbl.textContent = me.boost > 0 ? `${me.boost.toFixed(1)}s` : me.item ? 'GO' : '—';
-    document.getElementById('t-frost')?.classList.toggle('empty', me.charges <= 0 || me.cool > 0);
-    document.getElementById('t-boost')?.classList.toggle('empty', !me.item && me.boost <= 0);
+    mobile.syncPowers(me.charges, me.cool, !!me.item, me.boost);
     $('ab-boost').classList.toggle('ready', !!me.item && me.boost <= 0);
     const totalCp = currentMap.checkpoints.length;
     if (cpWrap) cpWrap.style.display = totalCp ? '' : 'none';
@@ -1179,10 +1066,9 @@ export function bootGame() {
   });
 
   function resize() {
-    const { w, h } = getViewSize();
-    renderer.setSize(w, h);
-    camera.aspect = w / Math.max(1, h);
-    camera.fov = w < h ? 72 : 56;
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    camera.fov = window.innerWidth < window.innerHeight ? 72 : 56;
     camera.updateProjectionMatrix();
     world.resize();
     garage.resize();
@@ -1299,7 +1185,7 @@ export function bootGame() {
         if (countdownTimer <= -0.45) {
           racePhase = 'go';
           if (cdWrap) cdWrap.classList.add('hidden');
-          document.getElementById('touch-ui')?.classList.toggle('active', isTouchDevice);
+          mobile.setRacingVisible(true);
           $('minimap-wrap').style.display = 'block';
         }
         const me = drivers[0];
@@ -1332,7 +1218,7 @@ export function bootGame() {
           const onIce = currentMap!.icePatches.some(ip => Math.hypot(me.x - ip.x, me.z - ip.z) < ip.r);
           const mapId = currentMap!.def.id;
           const surface: Surface = onIce ? 'ice' : (mapId === 1 ? 'ice' : mapId === 4 ? 'snow' : mapId === 2 ? 'gravel' : 'asphalt');
-          const gasNow = ((keys.has('w') || keys.has('arrowup') || touchIn.gas || autoGas) && !touchIn.back) ? 1 : 0;
+          const gasNow = ((keys.has('w') || keys.has('arrowup') || touchIn.gas || touchIn.autoGas) && !touchIn.back) ? 1 : 0;
           const slipNow = Math.min(1, Math.abs(me.steer) * (onIce ? 1.15 : 0.85) * Math.min(1, Math.abs(me.speed) / 14));
           audio.updateEngine(me.speed, me.boost > 0, me.alive, {
             throttle: gasNow,
