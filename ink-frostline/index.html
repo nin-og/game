@@ -28,29 +28,23 @@
 <!-- MAIN MENU — Clean 3 Options: PLAY, GARAGE, SETTINGS -->
 <div class="screen menu-bg" id="scr-menu">
   <div class="ie-menu">
-    <div class="ie-menu-top">
-      <span class="ie-season">SEASON I · CYBER FROST</span>
-    </div>
-
+    <header class="home-head">
+      <svg viewBox="0 0 70 36" width="54" fill="currentColor" aria-hidden="true"><path d="M0 33 25 3h12L12 33zm19 0L44 3h12L31 33zm19 0 14-17 16 17H55l-3-4-3 4z"/></svg>
+      <span>FROSTLINE &nbsp; / &nbsp; MOTORSPORT</span>
+    </header>
     <div class="ie-menu-core">
-      <div class="ie-logo-wrap">
-        <div class="logo-sweep"><h1 class="logo">FROSTLINE</h1></div>
-      </div>
-
-      <nav class="ie-menu-nav">
-        <button class="gbtn selected" id="btn-play-now">PLAY</button>
-        <button class="gbtn" id="btn-cars">GARAGE</button>
-        <button class="gbtn" id="btn-menu-settings">SETTINGS</button>
+      <div class="home-season">SEASON 01 &nbsp; / &nbsp; WINTER COMBAT</div>
+      <h1 class="wordmark">FROST<span>LINE</span></h1>
+      <nav class="ie-menu-nav" aria-label="Main menu">
+        <button class="gbtn selected" id="btn-play-now"><small>01</small>PLAY<span>↗</span></button>
+        <button class="gbtn" id="btn-cars"><small>02</small>GARAGE<span>↗</span></button>
+        <button class="gbtn" id="btn-menu-settings"><small>03</small>SETTINGS<span>↗</span></button>
       </nav>
     </div>
-
-    <div class="ie-prompt-bar">
-      <span><kbd>ENTER</kbd> SELECT</span>
-      <span><kbd>↑↓</kbd> MOVE</span>
-      <span><kbd>T</kbd> TIME THEME</span>
-    </div>
+    <div class="current-ride">CURRENT CAR<strong id="home-model"></strong></div>
+    <footer class="ie-prompt-bar"><span><kbd>↑ ↓</kbd> NAVIGATE</span><span><kbd>ENTER</kbd> SELECT</span></footer>
   </div>
-  <button class="review-fab" id="btn-review-open" type="button">★ REVIEW</button>
+  <button class="review-fab" id="btn-review-open" type="button">★ &nbsp; REVIEW</button>
 </div>
 
 <!-- REVIEW MODAL (zero database — submits cleanly to formsubmit.io via hidden iframe, no CORS error!) -->
@@ -87,12 +81,12 @@
 <div class="screen wiz-screen hidden" id="scr-maps">
   <div class="wiz-top">
     <button class="ie-back" id="btn-map-back"><kbd>ESC</kbd> BACK</button>
-    <span class="wiz-step">STEP 1 / 3 · SELECT MAP</span>
+    <span class="wiz-step">01 &nbsp; / &nbsp; 03 &nbsp; &nbsp; ARENA</span>
     <button class="ie-back hidden" id="btn-map-glb">GLB</button>
   </div>
 
   <div class="wiz-center">
-    <h2 class="wiz-title">CHOOSE YOUR TRACK</h2>
+    <h2 class="wiz-title">SELECT ARENA</h2>
     <div class="wiz-map-grid" id="map-grid"></div>
   </div>
 
@@ -113,7 +107,7 @@
 <div class="screen wiz-screen hidden" id="scr-mode">
   <div class="wiz-top">
     <button class="ie-back" id="btn-mode-back"><kbd>ESC</kbd> BACK</button>
-    <span class="wiz-step">STEP 2 / 3 · MODE & TIME</span>
+    <span class="wiz-step">02 / 03 &nbsp; MATCH</span>
     <span></span>
   </div>
 
@@ -147,7 +141,7 @@
 <div class="screen wiz-screen hidden" id="scr-play-car">
   <div class="wiz-top">
     <button class="ie-back" id="btn-pcar-back"><kbd>ESC</kbd> BACK</button>
-    <span class="wiz-step">STEP 3 / 3 · CAR & COLORS</span>
+    <span class="wiz-step">03 / 03 &nbsp; VEHICLE</span>
     <span></span>
   </div>
 
@@ -218,7 +212,7 @@
       </nav>
       <span class="pg-qe"><kbd>Q</kbd><kbd>E</kbd> TABS</span>
     </div>
-    <div class="pg-profile">
+    <div class="pg-profile"><span>GARAGE &nbsp; / &nbsp; 08 CARS</span>
       <span class="pg-cur"><b id="pg-credits">12,500</b> CR</span>
       <span class="pg-gem"><b>250</b> ◆</span>
       <button class="ie-back hidden" id="pg-btn-glb">GLB</button>
@@ -245,7 +239,7 @@
     <div class="pg-carousel" id="pg-carousel"></div>
     <div class="pg-action-dock">
       <button class="ie-back" id="pg-cam-cycle"><kbd>V</kbd> VIEW: <span id="pg-cam-name">HERO</span></button>
-      <div class="pg-main-btns">
+      <span class="spin-help">↔ &nbsp; DRAG TO ROTATE</span><div class="pg-main-btns">
         <button class="ie-back" id="pg-btn-drive"><kbd>T</kbd> TEST DRIVE</button>
         <button class="gbtn ember-cta" id="pg-btn-select">SELECT</button>
       </div>
@@ -284,14 +278,24 @@
   <!-- Bottom-Right: Diamond Abilities + 270° Segmented Speedometer -->
   <div class="ih-speed-cluster">
     <div class="ih-diamonds">
-      <button class="ih-dia boost" id="ab-boost" title="Boost (Shift)">
+      <button class="ih-dia boost" id="ab-boost" title="Auto-Boost (Shift)">
         <svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></svg>
         <span class="ih-dia-lbl" id="s-boost">READY</span>
         <kbd>SHIFT</kbd>
       </button>
-      <button class="ih-dia frost" id="ab-frost" title="Frost (Space)">
-        <svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-        <span class="ih-dia-lbl" id="s-frost">×2</span>
+      <button class="ih-dia shield-dia" id="ab-shield" title="Shield (F)">
+        <svg viewBox="0 0 24 24"><path d="M12 2L4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3z" fill="currentColor"/></svg>
+        <span class="ih-dia-lbl" id="s-shield-btn">—</span>
+        <kbd>F</kbd>
+      </button>
+      <button class="ih-dia rocket-dia" id="ab-rocket" title="Mini Rocket (E)">
+        <svg viewBox="0 0 24 24"><path d="M12 2c3 3 5 7 5 11l2 3-3 1-2 3h-4l-2-3-3-1 2-3c0-4 2-8 5-11z" fill="currentColor"/></svg>
+        <span class="ih-dia-lbl" id="s-rocket">—</span>
+        <kbd>E</kbd>
+      </button>
+      <button class="ih-dia frost" id="ab-frost" title="Chicken Bucket (Space)">
+        <svg viewBox="0 0 24 24"><path d="M5 9h14l-1.5 11h-11L5 9zm3-4a3 3 0 016 0h2a2 2 0 012 2v1H6V7a2 2 0 012-2z" fill="currentColor"/></svg>
+        <span class="ih-dia-lbl" id="s-frost">—</span>
         <kbd>SPACE</kbd>
       </button>
     </div>
@@ -320,16 +324,24 @@
   <div class="bbr-steer-zone left" id="t-left"><span class="bbr-edge-arrow">◀</span></div>
   <div class="bbr-steer-zone right" id="t-right"><span class="bbr-edge-arrow">▶</span></div>
 
-  <!-- Left circular power-up: Frostbite -->
-  <button class="bbr-power frost" id="t-frost" type="button" aria-label="Frostbite">
-    <svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <span class="bbr-badge" id="t-frost-cnt">×2</span>
+  <!-- Left circular power-ups: Chicken Bucket & Shield -->
+  <button class="bbr-power frost" id="t-frost" type="button" aria-label="Chicken Bucket">
+    <svg viewBox="0 0 24 24"><path d="M5 9h14l-1.5 11h-11L5 9zm3-4a3 3 0 016 0h2a2 2 0 012 2v1H6V7a2 2 0 012-2z" fill="currentColor"/></svg>
+    <span class="bbr-badge" id="t-frost-cnt">—</span>
+  </button>
+  <button class="bbr-power shield-btn" id="t-shield" type="button" aria-label="Shield">
+    <svg viewBox="0 0 24 24"><path d="M12 2L4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3z" fill="currentColor"/></svg>
+    <span class="bbr-badge" id="t-shield-lbl">—</span>
   </button>
 
-  <!-- Right circular power-up: Boost -->
+  <!-- Right circular power-ups: Auto-Boost & Mini Rocket -->
   <button class="bbr-power boost" id="t-boost" type="button" aria-label="Boost">
     <svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></svg>
     <span class="bbr-badge" id="t-boost-lbl">GO</span>
+  </button>
+  <button class="bbr-power rocket-btn" id="t-rocket" type="button" aria-label="Mini Rocket">
+    <svg viewBox="0 0 24 24"><path d="M12 2c3 3 5 7 5 11l2 3-3 1-2 3h-4l-2-3-3-1 2-3c0-4 2-8 5-11z" fill="currentColor"/></svg>
+    <span class="bbr-badge" id="t-rocket-lbl">—</span>
   </button>
 
   <!-- Bottom pedals: Brake/Reverse (left) & Speed-up/Gas (right) -->
@@ -341,6 +353,15 @@
     <span class="bbr-treads"><i></i><i></i><i></i><i></i></span>
     <b>GAS</b>
   </button>
+</div>
+
+<!-- Chicken Bucket Vision-Blocker Overlay -->
+<div id="chicken-overlay" class="chicken-overlay hidden" aria-hidden="true">
+  <div class="chicken-splat">
+    <div class="chicken-emoji">🍗</div>
+    <div class="chicken-bird">🐔</div>
+    <div class="chicken-text">CLUCKED!</div>
+  </div>
 </div>
 
 <!-- Mobile Portrait -> Landscape Prompt -->

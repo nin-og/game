@@ -763,3 +763,37 @@ kbd {
   0% { transform: scale(1.6); opacity: 0; }
   100% { transform: scale(1); opacity: 1; }
 }
+
+/* ---- New Power-Ups (Shield, Mini Rocket, Chicken Bucket) + Chicken Vision-Blocker ---- */
+.ih-dia.shield-dia { color: #5fe3ff; border-color: rgba(95, 227, 255, .75); }
+.ih-dia.rocket-dia { color: #ff6e3a; border-color: rgba(255, 110, 58, .75); }
+.bbr-power.shield-btn {
+  top: 56%; left: max(18px, env(safe-area-inset-left, 18px));
+  border-color: #5fe3ff; color: #b8f6ff;
+  box-shadow: 0 0 18px rgba(0, 216, 255, .45), inset 0 0 14px rgba(95,227,255,.32);
+}
+.bbr-power.rocket-btn {
+  top: 56%; right: max(18px, env(safe-area-inset-right, 18px));
+  border-color: #ff5a26; color: #ffd4bd;
+  box-shadow: 0 0 18px rgba(255, 90, 38, .5), inset 0 0 14px rgba(255,110,60,.34);
+}
+.chicken-overlay {
+  position: fixed; inset: 0; z-index: 40; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at center, rgba(255,190,65,.94) 0%, rgba(196,74,22,.96) 62%, rgba(92,24,8,.98) 100%);
+  animation: splatIn .2s cubic-bezier(.16,1.4,.3,1);
+}
+.chicken-splat {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  text-align: center; filter: drop-shadow(0 12px 24px rgba(0,0,0,.5));
+}
+.chicken-bird { font-size: clamp(130px, 34vw, 280px); line-height: 1; }
+.chicken-emoji { font-size: clamp(46px, 10vw, 88px); margin-bottom: -24px; }
+.chicken-text {
+  font-size: clamp(28px, 6vw, 56px); font-weight: 900; letter-spacing: 5px;
+  color: #fff; text-shadow: 0 4px 0 #5b1808;
+}
+@keyframes splatIn {
+  0% { transform: scale(1.65) rotate(-8deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}

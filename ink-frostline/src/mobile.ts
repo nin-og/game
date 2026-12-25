@@ -18,12 +18,21 @@ export interface MobileController {
   requestLandscape: () => Promise<void>;
   setRacingVisible: (visible: boolean) => void;
   resetCruiseGas: () => void;
-  syncPowers: (frostCharges: number, frostCool: number, hasBoost: boolean, boostLeft: number) => void;
+  syncPowers: (
+    hasChicken: boolean,
+    hasShield: boolean,
+    shieldActive: boolean,
+    hasRocket: boolean,
+    boostCooldown: number,
+    boostLeft: number,
+  ) => void;
 }
 
 export function initMobile(opts: {
   onUnlockAudio: () => void;
-  onFrost: () => void;
+  onChicken: () => void;
+  onShield: () => void;
+  onRocket: () => void;
   onBoost: () => void;
   onResize: () => void;
 }): MobileController {
@@ -35,8 +44,12 @@ export function initMobile(opts: {
   const gasEl = document.getElementById('t-gas');
   const backEl = document.getElementById('t-back');
   const frostEl = document.getElementById('t-frost');
+  const shieldEl = document.getElementById('t-shield');
+  const rocketEl = document.getElementById('t-rocket');
   const boostEl = document.getElementById('t-boost');
   const frostCntEl = document.getElementById('t-frost-cnt');
+  const shieldLblEl = document.getElementById('t-shield-lbl');
+  const rocketLblEl = document.getElementById('t-rocket-lbl');
   const boostLblEl = document.getElementById('t-boost-lbl');
 
   let ignoreRotate = false;
@@ -133,7 +146,17 @@ export function initMobile(opts: {
     frostEl?.addEventListener('pointerdown', e => {
       e.preventDefault();
       opts.onUnlockAudio();
-      opts.onFrost();
+      opts.onChicken();
+    });
+    shieldEl?.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      opts.onUnlockAudio();
+      opts.onShield();
+    });
+    rocketEl?.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      opts.onUnlockAudio();
+      opts.onRocket();
     });
     boostEl?.addEventListener('pointerdown', e => {
       e.preventDefault();
@@ -171,12 +194,16 @@ export function initMobile(opts: {
       syncGasVisual();
       backEl?.classList.remove('pressed');
     },
-    syncPowers(frostCharges: number, frostCool: number, hasBoost: boolean, boostLeft: number) {
+    syncPowers(hasChicken, hasShield, shieldActive, hasRocket, boostCooldown, boostLeft) {
       if (!isTouch) return;
-      if (frostCntEl) frostCntEl.textContent = frostCool > 0 ? `${frostCool.toFixed(1)}s` : `×${frostCharges}`;
-      if (boostLblEl) boostLblEl.textContent = boostLeft > 0 ? `${boostLeft.toFixed(1)}s` : hasBoost ? 'GO' : '—';
-      frostEl?.classList.toggle('empty', frostCharges <= 0 || frostCool > 0);
-      boostEl?.classList.toggle('empty', !hasBoost && boostLeft <= 0);
+      if (frostCntEl) frostCntEl.textContent = hasChicken ? '1' : '—';
+      if (shieldLblEl) shieldLblEl.textContent = shieldActive ? 'ON' : hasShield ? '1' : '—';
+      if (rocketLblEl) rocketLblEl.textContent = hasRocket ? '1' : '—';
+      if (boostLblEl) boostLblEl.textContent = boostLeft > 0 ? `${boostLeft.toFixed(1)}s` : boostCooldown > 0 ? `${Math.ceil(boostCooldown)}s` : 'GO';
+      frostEl?.classList.toggle('empty', !hasChicken);
+      shieldEl?.classList.toggle('empty', !hasShield && !shieldActive);
+      rocketEl?.classList.toggle('empty', !hasRocket);
+      boostEl?.classList.toggle('empty', boostCooldown > 0 && boostLeft <= 0);
     },
   };
 }

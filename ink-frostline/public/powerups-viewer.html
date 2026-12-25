@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>FROSTLINE — 3D Power-Ups Review Viewer</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #0c1222; color: #eef4ff;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  canvas { display: block; }
+  .hud-top {
+    position: fixed; top: 16px; left: 16px; right: 16px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; pointer-events: none; z-index: 10;
+  }
+  .brand {
+    pointer-events: auto;
+    background: rgba(12, 18, 36, .78); border: 1px solid rgba(95, 227, 255, .3);
+    padding: 10px 16px; border-radius: 10px; backdrop-filter: blur(8px);
+  }
+  .brand h1 { margin: 0; font-size: 16px; letter-spacing: 2px; color: #fff; }
+  .brand small { color: #7ce8ff; font-size: 11px; letter-spacing: 1px; }
+  .controls {
+    pointer-events: auto; display: flex; flex-wrap: wrap; gap: 8px;
+  }
+  button {
+    cursor: pointer; border-radius: 8px; padding: 9px 14px;
+    font-size: 12px; font-weight: 700; letter-spacing: 1px;
+    background: rgba(14, 22, 44, .82); color: #dce8ff;
+    border: 1px solid rgba(140, 190, 255, .28);
+    transition: all .14s;
+  }
+  button:hover { border-color: #5fe3ff; color: #fff; }
+  button.active {
+    background: rgba(0, 210, 255, .22);
+    border-color: #5fe3ff; color: #fff;
+    box-shadow: 0 0 14px rgba(0, 210, 255, .28);
+  }
+  .info-card {
+    position: fixed; left: 16px; bottom: 16px; max-width: 390px; z-index: 10;
+    background: rgba(12, 18, 36, .8); border: 1px solid rgba(95, 227, 255, .28);
+    border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(8px);
+  }
+  .info-card h2 { margin: 0 0 4px; font-size: 15px; letter-spacing: 1.5px; color: #5fe3ff; }
+  .info-card p { margin: 0; font-size: 12.5px; line-height: 1.45; color: #d6e4ff; }
+  .hint {
+    position: fixed; right: 16px; bottom: 16px; z-index: 10;
+    font-size: 11px; letter-spacing: 1px; color: rgba(200, 220, 255, .65);
+    background: rgba(10, 15, 30, .65); padding: 7px 12px; border-radius: 8px;
+  }
+  .loading {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: #0c1222; z-index: 30; font-size: 14px; letter-spacing: 2px; color: #5fe3ff;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div class="loading" id="loading">LOADING BLENDER POWER-UPS...</div>
+
+<div class="hud-top">
+  <div class="brand">
+    <h1>FROSTLINE POWER-UPS</h1>
+    <small>BLENDER 5.3 GLB REVIEW VIEWER</small>
+  </div>
+  <div class="controls">
+    <button data-view="all" class="active">ALL 3</button>
+    <button data-view="shield">SHIELD</button>
+    <button data-view="rocket">MINI ROCKET</button>
+    <button data-view="chicken">CHICKEN BUCKET</button>
+    <button id="btn-rot" class="active">AUTO-SPIN: ON</button>
+    <button id="btn-bg">BG: DARK</button>
+  </div>
+</div>
+
+<div class="info-card" id="info">
+  <h2>ALL 3 POWER-UPS</h2>
+  <p>Drag to orbit, scroll to zoom, right-click to pan. Click a power-up above to inspect it up close before wiring into the game.</p>
+</div>
+<div class="hint">DRAG: ROTATE • SCROLL: ZOOM • RIGHT-DRAG: PAN</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const SPECS = {
+  all: {
+    title: 'ALL 3 POWER-UPS',
+    desc: 'Shield (84.4 KB), Mini Rocket (57.8 KB), and Chicken Bucket (107.5 KB) — exported directly from Blender 5.3 as compressed GLBs.',
+    cam: [0, 2.3, 8.2], target: [0, 0.7, 0],
+  },
+  shield: {
+    title: 'SHIELD (84.4 KB)',
+    desc: 'Max carry: 1 • Manual on-demand activation. Blocks 1 hit from anything (trail line, mini rocket, collision, or chicken bucket), then shatters.',
+    cam: [-3.1, 1.35, 3.3], target: [-3.1, 0.85, 0],
+  },
+  rocket: {
+    title: 'MINI ROCKET (57.8 KB)',
+    desc: 'Max carry: 1 • Limited ~50 m range. Homing wobbly arc into nearest enemy (100 DMG). If no enemy is in range, shoots straight, falls under gravity, and blasts the ground.',
+    cam: [0, 1.35, 3.4], target: [0, 0.85, 0],
+  },
+  chicken: {
+    title: 'CHICKEN BUCKET (107.5 KB)',
+    desc: 'Max carry: 1 • Replaces Frostbite. Dropped behind your car like a mine — covers the victim\'s screen with a chicken for ~3.5 s (AI briefly swerves/loses aim).',
+    cam: [3.1, 1.55, 3.4], target: [3.1, 0.85, 0],
+  },
+};
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0c1222');
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(...SPECS.all.cam);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.target.set(...SPECS.all.target);
+
+// Studio 3-point lighting
+scene.add(new THREE.HemisphereLight('#b8d4ff', '#283044', 0.9));
+const key = new THREE.DirectionalLight('#fff5e6', 2.4);
+key.position.set(5, 8, 6);
+key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024);
+scene.add(key);
+const rim = new THREE.DirectionalLight('#5fe3ff', 1.35);
+rim.position.set(-6, 4, -5);
+scene.add(rim);
+const fill = new THREE.DirectionalLight('#ff9d5c', 0.7);
+fill.position.set(0, 2, -6);
+scene.add(fill);
+
+// Subtle studio floor
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(14, 64),
+  new THREE.MeshStandardMaterial({ color: '#11192c', roughness: 0.75, metalness: 0.15 }),
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+function makePedestal(x, glowColor) {
+  const g = new THREE.Group();
+  g.position.x = x;
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.05, 1.18, 0.14, 32),
+    new THREE.MeshStandardMaterial({ color: '#1d273c', roughness: 0.4, metalness: 0.6 }),
+  );
+  base.position.y = 0.07;
+  base.receiveShadow = true;
+  g.add(base);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.04, 0.028, 12, 48),
+    new THREE.MeshStandardMaterial({ color: glowColor, emissive: glowColor, emissiveIntensity: 2.2, roughness: 0.2 }),
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.145;
+  g.add(ring);
+  scene.add(g);
+  return g;
+}
+
+const loader = new GLTFLoader();
+const items = [];
+const slots = [
+  { key: 'shield', file: './models/powerup_shield.glb', x: -3.1, color: '#00d8ff', scale: 0.85 },
+  { key: 'rocket', file: './models/powerup_rocket.glb', x: 0.0, color: '#ff6b2e', scale: 0.88 },
+  { key: 'chicken', file: './models/powerup_chicken_bucket.glb', x: 3.1, color: '#ffbe3d', scale: 0.92 },
+];
+
+let loaded = 0;
+slots.forEach(s => {
+  makePedestal(s.x, s.color);
+  loader.load(s.file, gltf => {
+    const obj = gltf.scene;
+    obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    // Normalize vertical centering above pedestal
+    const box = new THREE.Box3().setFromObject(obj);
+    const center = box.getCenter(new THREE.Vector3());
+    obj.position.set(-center.x, -box.min.y, -center.z);
+    const wrap = new THREE.Group();
+    wrap.add(obj);
+    wrap.scale.setScalar(s.scale);
+    wrap.position.set(s.x, 0.35, 0);
+    scene.add(wrap);
+    items.push({ key: s.key, wrap, phase: s.x });
+    loaded++;
+    if (loaded === slots.length) document.getElementById('loading').style.display = 'none';
+  });
+});
+
+let autoSpin = true;
+let darkBg = true;
+let camGoal = null;
+let targetGoal = null;
+
+function selectView(view) {
+  const sp = SPECS[view];
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  document.getElementById('info').innerHTML = `<h2>${sp.title}</h2><p>${sp.desc}</p>`;
+  camGoal = new THREE.Vector3(...sp.cam);
+  targetGoal = new THREE.Vector3(...sp.target);
+}
+document.querySelectorAll('[data-view]').forEach(b => {
+  b.addEventListener('click', () => selectView(b.dataset.view));
+});
+document.getElementById('btn-rot').addEventListener('click', e => {
+  autoSpin = !autoSpin;
+  e.target.textContent = `AUTO-SPIN: ${autoSpin ? 'ON' : 'OFF'}`;
+  e.target.classList.toggle('active', autoSpin);
+});
+document.getElementById('btn-bg').addEventListener('click', e => {
+  darkBg = !darkBg;
+  scene.background.set(darkBg ? '#0c1222' : '#d8e3f0');
+  floor.material.color.set(darkBg ? '#11192c' : '#bac9dc');
+  e.target.textContent = `BG: ${darkBg ? 'DARK' : 'LIGHT'}`;
+});
+controls.addEventListener('start', () => { camGoal = null; targetGoal = null; });
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+  for (const it of items) {
+    if (autoSpin) it.wrap.rotation.y += dt * 0.9;
+    it.wrap.position.y = 0.35 + Math.sin(t * 2.2 + it.phase) * 0.08;
+  }
+  if (camGoal && targetGoal) {
+    camera.position.lerp(camGoal, 1 - Math.exp(-6 * dt));
+    controls.target.lerp(targetGoal, 1 - Math.exp(-6 * dt));
+    if (camera.position.distanceTo(camGoal) < 0.03) { camGoal = null; targetGoal = null; }
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
