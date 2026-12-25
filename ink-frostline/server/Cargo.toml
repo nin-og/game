@@ -1,0 +1,18 @@
+[package]
+name = "frostline-room-server"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "io-util", "time"] }
+tokio-tungstenite = "0.24"
+futures-util = "0.3"
+serde_json = "1"
+rand = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
