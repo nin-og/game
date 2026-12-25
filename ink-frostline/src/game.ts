@@ -776,6 +776,16 @@ export function bootGame() {
       }
       while (d.trail.length && matchTime - d.trail[0]!.time > d.trailLife) d.trail.shift();
 
+      if (d.isRemote) {
+        d.y = groundY(d.x, d.z);
+        d.spin += d.speed * dt * 1.4;
+        const last = d.trail[d.trail.length - 1];
+        if (!last || Math.hypot(d.x - last.x, d.z - last.z) >= 0.85) {
+          d.trail.push({ x: d.x, z: d.z, time: matchTime });
+        }
+        continue;
+      }
+
       let turn = 0, gas = 0;
       if (d.id === 0) {
         const keyTurn = ((keys.has('d') || keys.has('arrowright')) ? 1 : 0) - ((keys.has('a') || keys.has('arrowleft')) ? 1 : 0);
@@ -788,9 +798,9 @@ export function bootGame() {
         const gasActive = keys.has('w') || keys.has('arrowup') || touchIn.gas || touchIn.autoGas;
         const brkActive = keys.has('s') || keys.has('arrowdown') || touchIn.back;
         gas = (gasActive && !brkActive ? 1 : 0) - (brkActive ? 1 : 0);
-      } else {
+      } else if (d.ai) {
         const dec = computeAiDecision(
-          d, d.ai!, dt, matchTime, drivers, pickups, traps,
+          d, d.ai, dt, matchTime, drivers, pickups, traps,
           map.landmarks, map.icePatches, r, aiCampusBounds,
         );
         // If AI hit a Chicken Bucket, briefly swerve wildly (blinded!)
