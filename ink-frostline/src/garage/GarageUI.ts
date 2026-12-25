@@ -49,7 +49,7 @@ export function initGarageUI(
   callbacks.onCreditsChange?.(credits);
   let headlightsOn = true;
   let brakesOn = false;
-  let autoRotate = true;
+  let autoRotate = false;
   let wheelSpin = false;
 
   const getUp = (id: number) => (upgradeLevels[id] ??= { topSpeed: 0, acceleration: 0, handling: 0, durability: 0, boost: 0 });
@@ -112,7 +112,7 @@ export function initGarageUI(
       card.className = `pg-card ${selectedId === v.id ? 'selected' : ''} ${unlocked ? '' : 'locked'}`;
       card.innerHTML = `
         <div class="pg-thumb">
-          <img src="./cars/car-${v.id}.jpg" alt="${v.name}" loading="lazy" />
+          <img src="./cars/studio-${v.id}.jpg" alt="${v.name}" loading="lazy" />
           <span class="pg-thumb-code">${v.code.replace('CAR ', '#')}</span>
           ${unlocked ? '' : '<span class="pg-thumb-lock">🔒</span>'}
         </div>

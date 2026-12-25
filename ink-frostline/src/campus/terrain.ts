@@ -4,7 +4,7 @@ import { CRICKET, W, type Pt } from './data';
 import { cricketHeightAtWasm, setCricketBoundsWasm } from '../wasm';
 
 export const CRICKET_DEPTH = 3.5; // metres below the rest of the campus
-const RAMP = 20; // metres from the rim to the flat outfield: about 15 degrees at its steepest
+const RAMP = 17; // smooth transition from the rim to the outfield
 
 export const CRICKET_POLY: Pt[] = CRICKET.map(W);
 const xs = CRICKET_POLY.map(p => p[0]), zs = CRICKET_POLY.map(p => p[1]);

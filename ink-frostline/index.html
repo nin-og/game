@@ -37,14 +37,68 @@
       <h1 class="wordmark">FROST<span>LINE</span></h1>
       <nav class="ie-menu-nav" aria-label="Main menu">
         <button class="gbtn selected" id="btn-play-now"><small>01</small>PLAY<span>↗</span></button>
-        <button class="gbtn" id="btn-cars"><small>02</small>GARAGE<span>↗</span></button>
-        <button class="gbtn" id="btn-menu-settings"><small>03</small>SETTINGS<span>↗</span></button>
+        <button class="gbtn" id="btn-multi"><small>02</small>ROOMS<span>↗</span></button>
+        <button class="gbtn" id="btn-cars"><small>03</small>GARAGE<span>↗</span></button>
+        <button class="gbtn" id="btn-menu-settings"><small>04</small>SETTINGS<span>↗</span></button>
       </nav>
     </div>
     <div class="current-ride">CURRENT CAR<strong id="home-model"></strong></div>
     <footer class="ie-prompt-bar"><span><kbd>↑ ↓</kbd> NAVIGATE</span><span><kbd>ENTER</kbd> SELECT</span></footer>
   </div>
   <button class="review-fab" id="btn-review-open" type="button">★ &nbsp; REVIEW</button>
+</div>
+
+<!-- EPHEMERAL 6-PLAYER ROOM LOBBY (nothing saved — RAM-only WebSocket rooms) -->
+<div class="screen wiz-screen hidden" id="scr-room">
+  <div class="wiz-top">
+    <button class="ie-back" id="btn-room-back"><kbd>ESC</kbd> BACK</button>
+    <span class="wiz-step">ONLINE ROOM · MAX 6 PLAYERS</span>
+    <span class="wiz-step" id="room-code-top"></span>
+  </div>
+
+  <div class="wiz-center room-panel">
+    <!-- Join / Create form -->
+    <div id="room-entry" class="room-box">
+      <h2 class="wiz-title">CREATE OR JOIN ROOM</h2>
+      <input type="text" id="room-name" class="review-input" placeholder="Enter your name" maxlength="16" />
+      <input type="text" id="room-server" class="review-input" value="ws://localhost:8787" placeholder="Room server URL (wss://...)" />
+      <div class="room-actions">
+        <button class="gbtn ember-cta" id="btn-room-create" type="button">CREATE ROOM</button>
+        <div class="room-join-row">
+          <input type="text" id="room-code-in" class="review-input room-code-in" placeholder="CODE" maxlength="4" />
+          <button class="gbtn" id="btn-room-join" type="button">JOIN</button>
+        </div>
+      </div>
+      <div class="review-status" id="room-status"></div>
+    </div>
+
+    <!-- Active lobby after joining/creating -->
+    <div id="room-lobby" class="room-box hidden">
+      <div class="room-code-banner">
+        <span>SHARE CODE</span>
+        <b id="room-code-big">----</b>
+        <button class="ie-back" id="btn-room-copy" type="button">COPY</button>
+      </div>
+      <div class="room-players" id="room-players"></div>
+      <div class="room-config" id="room-host-cfg">
+        <label class="wiz-label">CHOOSE YOUR CAR</label>
+        <div class="wiz-pill-row" id="room-car-pills"></div>
+        <div id="room-map-row" class="room-map-row">
+          <label class="wiz-label">HOST MAP &amp; TIME</label>
+          <div class="wiz-pill-row" id="room-map-pills"></div>
+          <div class="wiz-pill-row" id="room-time-pills"></div>
+        </div>
+      </div>
+      <div class="review-status" id="room-lobby-status"></div>
+      <button class="gbtn ember-cta" id="btn-room-start" type="button">START RACE (RANDOM COLORS)</button>
+    </div>
+  </div>
+</div>
+
+<!-- SPECTATOR BADGE (shown when eliminated in a room match) -->
+<div id="spectate-bar" class="spectate-bar hidden">
+  <span id="spectate-label">SPECTATING KILLER</span>
+  <button class="ie-back" id="btn-spec-menu" type="button">EXIT</button>
 </div>
 
 <!-- REVIEW MODAL (zero database — submits cleanly to formsubmit.io via hidden iframe, no CORS error!) -->

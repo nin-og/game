@@ -1,16 +1,19 @@
 // Assembles the IIIT Una campus map at 1 unit = 1 metre.
 import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { verges } from './verges';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bake, type BuiltMap, type CircleArea, type MapDef } from '../maps';
 import { BOUNDARY, CHECKPOINTS, COURTS, CRICKET, FLAG, LAYOUT, M_PER_PX, PARKING, ROADS, SITES, TRACK, TRACK_ROUTE, W, wx, wz, type Pt, type Site } from './data';
 import { buildNav, finishRoads, inside, nearestOnPath, resample } from './geom';
 import { buildGround } from './ground';
 import { box, group, M, mesh, sign, snowCap } from './kit';
+import { entrances } from './entrances';
 import { build, frame, solids } from './place';
 import { PALETTE } from '../materials';
 import { buildLantern, lightPool } from '../assets';
 import { house } from './buildings';
-import { court } from './sports';
+import { court, fence, type Obstacle } from './sports';
 import { athletics, cricket } from './grounds';
 import { heightAt } from './terrain';
 import { plant, rand, treeKinds, type Placement } from './nature';
@@ -38,7 +41,7 @@ export interface Campus {
   /** Turns the grass blades off for slower devices. */
   setGrass(on: boolean): void;
   /** Shows only campus tiles, trees, snowbanks & reflectors inside the fog range around the player. */
-  updateVisibility(x: number, z: number, range?: number): void;
+  updateVisibility(x: number, z: number, range?: number, reflections?: boolean): void;
 }
 
 function distToTrack(x: number, z: number) {
@@ -68,6 +71,11 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     return group(c, x, z, ry, name);
   };
   const block = (x: number, z: number, w: number, d: number, a = 0) => blocks.push({ x, z, hw: w / 2, hd: d / 2, a });
+  // Use the same transform as the mesh, including rotation of individual panels.
+  const obstacles = (g: THREE.Group): Obstacle => (x, z, w, d, angle = 0) => {
+    const a = -g.rotation.y, c = Math.cos(a), s = Math.sin(a);
+    block(g.position.x + x * c - z * s, g.position.z + z * c + x * s, w, d, a + angle);
+  };
   const site = (s: Site, solid = true) => {
     const [x, z] = W(s.at), w = s.size[0] * M_PER_PX, d = s.size[1] * M_PER_PX, a = s.turn * Math.PI / 180;
     if (solid) block(x, z, w, d, a);
@@ -75,6 +83,8 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
   };
 
   const lawns: Pt[][] = [
+    [[315, 345], [402, 235], [552, 223], [504, 366], [421, 395]],
+    [[1606, 167], [1650, 93], [1779, 97], [1790, 206], [1660, 224], [1600, 204]],
     [[1040, 150], [1530, 150], [1540, 300], [1500, 390], [1400, 418], [1220, 432], [1045, 396], [1095, 290]],
     [[840, 195], [1075, 150], [1085, 290], [1040, 385], [905, 310]],
     [[600, 90], [875, 90], [875, 188], [600, 190]],
@@ -90,7 +100,27 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
   for (const name of Object.keys(LAYOUT)) {
     const { l, model, offset } = frame(name);
     const x = wx(l.at[0]), z = wz(l.at[1]);
-    build(at(x, z, l.ry, name), name);
+    const g = at(x, z, l.ry, name);
+    if (name === 'OAT') {
+      const solid = obstacles(g), r = 13, segments = 36;
+      mesh(g, new THREE.CylinderGeometry(r, r, 0.68, segments, 1, false, -Math.PI / 2, Math.PI), M.slab, 0, 0.32, 0);
+      box(g, 2 * r, 0.66, 0.14, M.brickTan, 0, 0.33, 0);
+      solid(0, 0, 2 * r, 0.16);
+      for (let i = 0; i < segments; i++) {
+        const a = (i + 0.5) * Math.PI / segments, x = r * Math.cos(a), z = r * Math.sin(a);
+        const len = 2 * r * Math.tan(Math.PI / (2 * segments));
+        box(g, len + 0.03, 2.6, 0.42, M.brickTan, x, 1.3, z, Math.PI / 2 - a);
+        box(g, len + 0.04, 0.16, 0.55, M.snow, x, 2.65, z, Math.PI / 2 - a);
+        solid(x, z, len, 0.45, a - Math.PI / 2);
+      }
+      for (let i = 0; i < 3; i++) {
+        box(g, 9, (3 - i) * 0.165, 0.46, M.granite, 0, (3 - i) * 0.0825, -0.28 - i * 0.46);
+      }
+      solid(0, -0.72, 9, 1.44);
+      continue;
+    }
+    build(g, name);
+    entrances(g, name, frame(name).k, obstacles(g));
     for (const [x0, x1, z0, z1] of solids(model)) {
       const [ox, oz] = offset((x0 + x1) / 2, (z0 + z1) / 2);
       block(x + ox, z + oz, (x1 - x0) * frame(name).k.x, (z1 - z0) * frame(name).k.z, -l.ry);
@@ -106,9 +136,6 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     landmarks.push({ x: px, z: pz, r: 0.6 });
   };
   board('AdminBlock', 0.36, 0.34, ['प्रशासनिक भवन', 'ADMINISTRATIVE BLOCK'], 7);
-  board('Hostel_Bipasha', 0.24, 0.45, ['BIPASHA HOSTEL'], 6);
-  board('Hostel_Iravati', 0.24, 0.45, ['IRAVATI HOSTEL'], 6);
-  board('Hostel_Kalindi', 0.26, 0.45, ['KALINDI HOSTEL'], 6);
   // the academic block is entered from the east
   { const [px, pz] = stand('AcademicBlock', 0.76, 0.3), g = at(px, pz, frame('AcademicBlock').l.ry + Math.PI / 2);
     for (const e of [-1, 1]) box(g, 0.2, 2.4, 0.2, M.pole, e * 2.7, 1.2, 0);
@@ -133,19 +160,67 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     lightPool(PALETTE.POOL_WARM, 18, px, pz, at(0, 0));
   }
 
+  // Kalindi arrival court. Keep the gate east of the turning envelope of the junction.
+  {
+    const g = at(wx(1608), wz(175), Math.atan2(8, 31), 'KalindiEntrance');
+    const solid = obstacles(g);
+    for (const side of [-1, 1]) {
+      const z = side * 5.5;
+      box(g, 1.25, 4.8, 1.25, M.brick, 0, 2.4, z);
+      box(g, 1.43, 0.22, 1.43, M.lamp, 0, 4.82, z);
+      solid(0, z, 1.25, 1.25);
+      // Open iron leaves folded back along the drive.
+      for (const h of [0.24, 2.65]) box(g, 4.6, 0.14, 0.15, M.iron, 2.4, h, z);
+      for (let i = 0; i <= 20; i++) box(g, 0.07, 2.66, 0.07, M.iron, 0.1 + 0.23 * i, 1.45, z);
+      solid(2.4, z, 4.6, 0.16);
+      const end = side < 0 ? -29 : 23.84;
+      const dx = side < 0 ? 24 : -3.61;
+      fence(g, 0, z, dx, end);
+      solid(dx / 2, (z + end) / 2, Math.hypot(dx, end - z), 0.24, Math.atan2(end - z, dx));
+    }
+    box(g, 1.14, 1.05, 10.2, M.navy, 0, 4.25, 0);
+    for (const side of [-1, 1]) sign(g, ['KALINDI HOSTEL'], 8, 0.95, side * 0.59, 4.25, 0, side * Math.PI / 2, '#152945', '#ffedc5');
+    box(g, 1.25, 0.11, 10.4, M.snow, 0, 4.84, 0);
+  }
+
+  // Continue the north fence to the perimeter, leaving the rear service drive open.
+  {
+    const a = Math.atan2(8, 31);
+    const first: Pt = [wx(1608) + 24 * Math.cos(a) - 29 * Math.sin(a), wz(175) - 24 * Math.sin(a) - 29 * Math.cos(a)];
+    const spans: [Pt, Pt][] = [
+      [first, W([1668, 97])], [W([1668, 97]), W([1791, 92])],
+      [W([1809, 92]), W([1894.46, 92])],
+    ];
+    for (const [[x, z], [u, v]] of spans) {
+      const g = at((x + u) / 2, (z + v) / 2), len = Math.hypot(u - x, v - z);
+      g.rotation.y = -Math.atan2(v - z, u - x);
+      fence(g, -len / 2, 0, len / 2, 0);
+      obstacles(g)(0, 0, len, 0.24);
+    }
+    for (const px of [1791, 1809]) {
+      const g = at(wx(px), wz(92));
+      box(g, 0.85, 3.4, 0.85, M.brick, 0, 1.7, 0);
+      box(g, 0.94, 0.17, 0.94, M.lamp, 0, 3.45, 0);
+      obstacles(g)(0, 0, 0.85, 0.85);
+    }
+  }
+
   // ---- sports ----
-  for (const c of COURTS) { const s = site(c, false); court(s.g, c.kind, s.w, s.d); }
+  for (const c of COURTS) { const s = site(c, false); court(s.g, c.kind, s.w, s.d, obstacles(s.g)); }
   const grass = new THREE.Group();
   grass.name = 'PlayingFields';
   root.add(grass);
   const greens: Pt[][] = [];
   { const [x, z] = W(TRACK.at);
-    const field = athletics(grass, at(x, z, -TRACK.turn * Math.PI / 180, 'AthleticsTrack'));
+    const tile = at(x, z, -TRACK.turn * Math.PI / 180, 'AthleticsTrack');
+    const field = athletics(grass, tile, obstacles(tile));
     greens.push(field.outline);
     for (const [lx, lz] of field.lights) lightPool(PALETTE.POOL_FLOOD, 80, lx, lz, at(0, 0)); }
   { const poly = CRICKET.map(W);
-    const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length, cz = poly.reduce((a, p) => a + p[1], 0) / poly.length;
-    const field = cricket(grass, at(cx, cz, 0, 'CricketGround'), cx, cz);
+    // Centre the pitch at the point with the greatest clearance to the bowl rim.
+    const [cx, cz] = W([638, 335]);
+    const tile = at(cx, cz, 0, 'CricketGround');
+    const field = cricket(grass, tile, cx, cz, obstacles(tile));
     greens.push(poly);
     for (const [lx, lz] of field.lights) {
       const pool = new THREE.Group();
@@ -225,22 +300,60 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     return { x: near.x, z: near.z, r: r! };
   });
 
+  // A shallow frozen pool in the open lawn west of the amphitheatre.
+  const [pondX, pondZ] = W([967, 242]);
+  const pond = mesh(at(pondX, pondZ), new THREE.CircleGeometry(8, 64), M.ice, 0, 0.045, 0);
+  pond.rotation.x = -Math.PI / 2;
+  pond.scale.y = 0.68;
+  // Irregular frost lip where snow collects along the shore.
+  const shore = at(pondX, pondZ);
+  for (let i = 0; i < 52; i++) {
+    const a = i * Math.PI / 26;
+    const drift = mesh(shore, new THREE.IcosahedronGeometry(1, 1), M.snow, 8 * Math.cos(a), 0, 5.44 * Math.sin(a));
+    drift.scale.set(0.36 + 0.16 * Math.sin(i * 7), 0.13 + 0.06 * Math.cos(i * 5), 0.81);
+    drift.rotation.y = -a;
+  }
+  const mirror = new Reflector(new THREE.CircleGeometry(7.85, 64), {
+    textureWidth: 384, textureHeight: 384, clipBias: 0.003, color: 0x97aec4,
+  });
+  mirror.name = 'PondReflection';
+  mirror.rotation.x = -Math.PI / 2;
+  mirror.position.set(pondX, 0.055, pondZ);
+  mirror.scale.y = 0.67;
+  // Let the ice grain show through and soften the edge into the frozen bank.
+  const reflection = mirror.material as THREE.ShaderMaterial;
+  reflection.transparent = true;
+  reflection.depthWrite = false;
+  reflection.vertexShader = 'varying vec2 poolPos;\n' + reflection.vertexShader.replace(
+    'void main() {', 'void main() { poolPos = position.xy;');
+  reflection.fragmentShader = 'varying vec2 poolPos;\n' + reflection.fragmentShader.replace(
+    '#include <tonemapping_fragment>', 'gl_FragColor.a = 0.58 * (1.0 - smoothstep(5.7, 7.85, length(poolPos)));');
+  mirror.visible = false;
+  root.add(mirror);
+  icePatches.push({ x: pondX, z: pondZ, r: 5.4 });
+
   // ---- street lamps and hostel name boards ----
   const onRoad = (x: number, z: number, m: number) => roads.some(r => nearestOnPath([x, z], r.pts).d < r.width / 2 + m);
-  const isBuilt = (x: number, z: number, m: number) => blocks.some(b => { const [lx, lz] = local(b, x, z); return Math.abs(lx) < b.hw + m && Math.abs(lz) < b.hd + m; });
+  const isBuilt = (x: number, z: number, m: number) => blocks.some(b => {
+    if (Math.abs(x - b.x) > b.hw + b.hd + m || Math.abs(z - b.z) > b.hw + b.hd + m) return false;
+    const [lx, lz] = local(b, x, z);
+    return Math.abs(lx) < b.hw + m && Math.abs(lz) < b.hd + m;
+  });
   const courtBlocks: Block[] = [...COURTS, ...PARKING].map(s => ({ x: wx(s.at[0]), z: wz(s.at[1]), hw: s.size[0] * M_PER_PX / 2, hd: s.size[1] * M_PER_PX / 2, a: s.turn * Math.PI / 180 }));
   const cricketPoly = CRICKET.map(W);
   const clear = (x: number, z: number, m: number) =>
+    Math.hypot(x - pondX, z - pondZ) > 9 + m && Math.hypot(x - wx(1027), z - wz(227)) > 13 + m &&
     !onRoad(x, z, m) && !isBuilt(x, z, m + 2) && !courtBlocks.some(b => { const [lx, lz] = local(b, x, z); return Math.abs(lx) < b.hw + m + 1 && Math.abs(lz) < b.hd + m + 1; })
     && distToTrack(x, z) > m + 1 && !inside([x, z], cricketPoly) && Math.hypot(x - wx(FLAG[0]), z - wz(FLAG[1])) > 18
     && !(Math.abs(x - gx) < 34 && z > wz(455));
   for (const r of roads) {
     if (r.width < 8 || r.name === 'gate') continue;
     const pts = resample(r.pts, 1);
-    for (let i = 20; i < pts.length - 2; i += 34) {
+    for (let i = 20; i < pts.length - 2; i += 72) {
       const [ax, az] = pts[i]!, [bx, bz] = pts[i + 1]!, l = Math.hypot(bx - ax, bz - az) || 1;
-      const nx = -(bz - az) / l, nz = (bx - ax) / l, x = ax + nx * (r.width / 2 + 1.6), z = az + nz * (r.width / 2 + 1.6);
-      if (onRoad(x, z, 0.8) || isBuilt(x, z, 1) || !inside([x, z], boundary)) continue;
+      const nx = -(bz - az) / l, nz = (bx - ax) / l, x = ax + nx * (r.width / 2 + 3.3), z = az + nz * (r.width / 2 + 3.3);
+      if (Math.hypot(x - wx(1584), z - wz(181)) < 16) continue;
+      if (!clear(x, z, 1.2) || !inside([x, z], boundary)) continue;
       // the warm lanterns of the other maps, a little taller for the wider roads
       const lantern = buildLantern(false);
       lantern.scale.setScalar(1.45);
@@ -271,7 +384,7 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
   const grove = (poly: Pt[], count: number, mix: (keyof typeof kinds)[], s = 1, margin = 3) => {
     const w = poly.map(W), xs = w.map(p => p[0]), zs = w.map(p => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count * 0.55; i++) {
       const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0);
       if (inside([x, z], w)) tree(mix[Math.floor(rand() * mix.length)]!, x, z, s, true, margin);
     }
@@ -287,7 +400,7 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
   boundary.concat([boundary[0]!]).forEach((b, i, all) => {
     if (!i || (i === all.length - 1)) return;
     const a = all[i - 1]!, len = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / len, nz = (b[0] - a[0]) / len;
-    for (let d = 6; d < len; d += 18) {
+    for (let d = 6; d < len; d += 28) {
       if (rand() < 0.45) continue;
       const x = a[0] + (b[0] - a[0]) * d / len + nx * 4.5 + rand() * 2, z = a[1] + (b[1] - a[1]) * d / len + nz * 4.5 + rand() * 2;
       tree(rand() < 0.6 ? 'eucA' : 'eucB', x, z, 0.95, false, 4);
@@ -297,7 +410,7 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
   for (const r of roads) {
     if (r.width < 8 || r.name === 'forecourt' || r.name === 'gate') continue;
     const pts = resample(r.pts, 1);
-    for (let i = 10; i < pts.length - 4; i += 24) {
+    for (let i = 10; i < pts.length - 4; i += 36) {
       const [ax, az] = pts[i]!, [bx, bz] = pts[i + 1]!, l = Math.hypot(bx - ax, bz - az) || 1;
       for (const e of [-1, 1]) {
         const nx = e * -(bz - az) / l, nz = e * (bx - ax) / l;
@@ -316,13 +429,17 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
   for (const e of [-1, 1]) for (let i = 0; i < 4; i++) tree('palm', gx + e * (14 + i * 0.5), wz(488 - i * 12), 1.1, true, 1);
   for (let px = 1225; px <= 1362; px += 14) if (Math.abs(px - 1292) > 36) tree('conifer', wx(px), wz(372), 0.9, true, 0.8);
   // Greatly trimmed distant countryside trees (fog hides far edges anyway)
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 72; i++) {
     const x = (rand() - 0.5) * 1450, z = (rand() - 0.5) * 740;
     if (inside([x, z], boundary) || Math.abs(z - wz(528 - (x > 200 ? 15 : 0))) < 14) continue;
     for (let k = 0; k < 2; k++) tree(rand() < 0.5 ? 'eucB' : 'round', x + rand() * 14 - 7, z + rand() * 8 - 4, 0.9, false, 4);
   }
 
-  // ---- snowy flower meadow, shrubs, benches, stepping stones, warm bollards & planar reflection pond ----
+  const roadside = verges(root, roads, (x, z, m) => clear(x, z, m) && inside([x, z], boundary)
+    && !landmarks.some(l => Math.hypot(x - l.x, z - l.z) < m + l.r + 0.6),
+    (x, z) => landmarks.push({ x, z, r: 0.14 }));
+
+  // ---- snowy flower meadow, shrubs, benches, stepping stones & warm bollards ----
   const garden = buildDirectorGarden(root, lawns, (x, z, m) => clear(x, z, m) && inside([x, z], boundary));
 
   const land = new THREE.Group();
@@ -365,10 +482,15 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     }
   });
   let lastCullX = Infinity, lastCullZ = Infinity;
-  const updateVisibility = (fx: number, fz: number, range = 200) => {
+  const updateVisibility = (fx: number, fz: number, range = 200, reflections = true) => {
+    mirror.visible = reflections && Math.hypot(fx - pondX, fz - pondZ) < 65;
     // Only recompute visibility after moving > 8 m to avoid overhead every frame
     if (Math.hypot(fx - lastCullX, fz - lastCullZ) < 8) return;
     lastCullX = fx; lastCullZ = fz;
+    for (const batch of roadside) {
+      const sphere = batch.boundingSphere!;
+      batch.visible = Math.hypot(fx - sphere.center.x, fz - sphere.center.z) < sphere.radius + (batch.castShadow ? 155 : 82);
+    }
     const chunkRange = range + 90;
     for (const e of chunkEntries) e.obj.visible = Math.hypot(fx - e.cx, fz - e.cz) <= chunkRange;
     const treeRange = range + 70;
@@ -386,13 +508,19 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     if (!cell.has(key)) cell.set(key, []);
     cell.get(key)!.push(l);
   }
-  const push = (o: { x: number; z: number }, radius: number) => {
+  const resolve = (o: { x: number; z: number }, radius: number) => {
     let hit = false;
     for (const b of blocks) {
       if (Math.abs(o.x - b.x) > b.hw + b.hd + radius || Math.abs(o.z - b.z) > b.hw + b.hd + radius) continue;
       const [lx, lz] = local(b, o.x, o.z), ox = b.hw + radius - Math.abs(lx), oz = b.hd + radius - Math.abs(lz);
       if (ox <= 0 || oz <= 0) continue;
-      const dx = ox < oz ? Math.sign(lx || 1) * ox : 0, dz = ox < oz ? 0 : Math.sign(lz || 1) * oz;
+      // Nearest point on the oriented box. A round bumper slides past post corners.
+      const ex = lx - THREE.MathUtils.clamp(lx, -b.hw, b.hw);
+      const ez = lz - THREE.MathUtils.clamp(lz, -b.hd, b.hd);
+      const distance = Math.hypot(ex, ez);
+      if (distance >= radius - 1e-6) continue;
+      const dx = distance ? ex * (radius / distance - 1) : ox < oz ? Math.sign(lx || 1) * ox : 0;
+      const dz = distance ? ez * (radius / distance - 1) : ox >= oz ? Math.sign(lz || 1) * oz : 0;
       o.x += dx * Math.cos(b.a) - dz * Math.sin(b.a);
       o.z += dx * Math.sin(b.a) + dz * Math.cos(b.a);
       hit = true;
@@ -410,6 +538,13 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
       hit = true;
     }
     return hit;
+  };
+
+  const push: Campus['push'] = (o, radius) => {
+    if (!resolve(o, radius)) return false;
+    // A push out of one panel can put the car into its neighbour at a corner.
+    for (let i = 0; i < 3 && resolve(o, radius); i++) { /* settle contacts */ }
+    return true;
   };
 
   // Six fair, well-spaced starting points on wide open campus roads (201-232 m to nearest rival).
@@ -434,7 +569,7 @@ export function buildCampus(def: MapDef, scene: THREE.Scene): BuiltMap {
     const swapped = ground.exportMaterial();
     root.traverse(o => {
       // flat glows are lighting effects, not geometry
-      if (!(o instanceof THREE.Mesh) || o.material instanceof THREE.MeshBasicMaterial || o.name === 'Grass') return;
+      if (o === mirror || !(o instanceof THREE.Mesh) || o.material instanceof THREE.MeshBasicMaterial || o.name === 'Grass') return;
       if (o instanceof THREE.InstancedMesh) {
         const g = new THREE.Group();
         g.name = o.name || o.parent!.name;

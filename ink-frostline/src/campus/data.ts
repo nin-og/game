@@ -30,18 +30,20 @@ export const ROADS: RoadDef[] = [
   { name: 'rearNorth', width: 7, pts: [[590, 196], [584, 100], [588, 68], [612, 57], [700, 55], [800, 60], [878, 66], [954, 68]] },
   { name: 'powerLoop', width: 6, pts: [[878, 66], [878, 150], [894, 166], [942, 160], [954, 146], [954, 68]], round: 6 },
   { name: 'powerYard', width: 5, pts: [[954, 116], [990, 120], [993, 158]] },
-  { name: 'middle', width: 8, pts: [[590, 196], [640, 197], [712, 197], [780, 200], [850, 195], [893, 178], [960, 168], [1040, 148], [1100, 126], [1180, 119], [1250, 118], [1420, 108], [1475, 108], [1535, 136], [1590, 162]] },
+  { name: 'middle', width: 8, pts: [[590, 196], [640, 197], [712, 197], [780, 200], [850, 195], [893, 178], [960, 168], [1040, 148], [1100, 126], [1180, 119], [1250, 118], [1420, 108], [1475, 108], [1535, 150], [1584, 181]] },
   { name: 'iravatiLink', width: 6, pts: [[850, 194], [830, 224], [797, 254]] },
   { name: 'gardenLink', width: 6, pts: [[893, 178], [886, 228], [862, 292]] },
   { name: 'academicWest', width: 6, pts: [[1075, 144], [1083, 250], [1089, 292], [1058, 322], [1036, 398]] },
+  // End at the east steps, aligned with the building's local +X axis.
+  { name: 'academicEntry', width: 8, pts: [[1300, 225], [1267, 223]], round: 0 },
   { name: 'adminEast', width: 6, pts: [[1300, 120], [1300, 232], [1324, 264], [1400, 270], [1448, 297], [1540, 335]] },
   { name: 'courtsLink', width: 7, pts: [[590, 196], [562, 232], [537, 285], [520, 345], [498, 374], [462, 392]] },
   { name: 'trackLink', width: 6, pts: [[260, 408], [300, 432], [345, 436]] },
   { name: 'directorLink', width: 5, pts: [[132, 645], [100, 646], [72, 644]] },
-  { name: 'kalindiLink', width: 6, pts: [[1796, 68], [1806, 130], [1804, 185], [1780, 218], [1740, 224], [1696, 212], [1674, 190], [1672, 166]] },
+  { name: 'kalindiLink', width: 6, pts: [[1796, 68], [1806, 130], [1804, 185], [1780, 218], [1740, 224], [1700, 216]] },
   // the hostel's gate road, from its porch out to the East Main Road
   { name: 'kalindiGate', width: 7, pts: [[1682, 166], [1650, 167], [1615, 173], [1584, 181]] },
-  { name: 'kalindiCourts', width: 4, pts: [[1806, 118], [1830, 126]] },
+  { name: 'kalindiCourts', width: 4, pts: [[1806, 118], [1821, 123]] },
 ];
 
 /** The eight checkpoints, in driving order. The circuit never doubles back on itself. */
@@ -59,13 +61,13 @@ export const SALOH_ROAD: Pt[] = [[-200, 800], [200, 718], [520, 655], [900, 592]
 
 /** Buildings from the saved campus layout: position on the image, turn (radians), and scale of the model. */
 export const LAYOUT: Record<string, { at: Pt; ry: number; s: [number, number, number]; model?: string }> = {
-  MainGate: { at: [1301, 522], ry: 0.1396, s: [0.5, 0.5, 0.5] },
+  MainGate: { at: [1301, 522], ry: Math.atan2(4, 47), s: [0.5, 0.5, 0.5] },
   Roundabout: { at: [1293, 426], ry: 0, s: [0.5, 0.72, 0.5] },
   AdminBlock: { at: [1291, 330], ry: -0.05, s: [0.9, 0.82, 0.86] },
-  WalkwayBridge: { at: [1290, 290], ry: -0.05, s: [1, 0.84, 1] },
+  WalkwayBridge: { at: [1266, 289], ry: -0.05, s: [1, 0.84, 0.87] },
   AcademicBlock: { at: [1185, 219], ry: -0.05, s: [0.9, 1, 1.04] },
   Canteen: { at: [1018, 185], ry: 3.1416, s: [0.4, 1, 0.52] },
-  OAT: { at: [1027, 227], ry: -0.4538, s: [0.58, 1, 0.58] },
+  OAT: { at: [1027, 227], ry: -2.93, s: [0.58, 1, 0.58] },
   PowerHouse: { at: [914, 114], ry: 0, s: [0.46, 1, 0.96] },
   PowerHouseAux: { at: [993, 90], ry: 0, s: [1.3, 1, 0.86] },
   WaterSewage: { at: [759, 293], ry: -0.0698, s: [0.86, 1, 0.86] },
@@ -85,15 +87,15 @@ export const SITES = {
   guestHouse: site('guestHouse', 1588, 690, 70, 34),
 };
 export const COURTS = [
-  { kind: 'tennis', ...site('tennis', 355, 339, 60, 90, 37) },
-  { kind: 'volleyball', ...site('volleyball', 449, 301, 38, 66, 32) },
-  { kind: 'basketball', ...site('basketball', 499, 312, 40, 70, 35) },
-  { kind: 'badminton', ...site('badminton', 281, 487, 32, 48, 23) },
-  { kind: 'volleyball', ...site('kVolleyball', 1630, 202, 34, 46, 21) },
-  { kind: 'badminton', ...site('kBadminton', 1671, 107, 34, 26, -56) },
-  { kind: 'basketball', ...site('kBasketball', 1847, 126, 30, 66, 32) },
+  { kind: 'tennis', ...site('tennis', 369, 328, 48, 73, 32) },
+  { kind: 'volleyball', ...site('volleyball', 433, 287, 34, 51, 32) },
+  { kind: 'basketball', ...site('basketball', 482, 301, 41, 62, 32) },
+  { kind: 'badminton', ...site('badminton', 277, 475, 31, 47, 23) },
+  { kind: 'volleyball', ...site('kVolleyball', 1663, 196, 29, 43, -99) },
+  { kind: 'badminton', ...site('kBadminton', 1660, 138, 29, 43, 81) },
+  { kind: 'basketball', ...site('kBasketball', 1851, 138, 39, 61, 9) },
 ];
-export const TRACK = { at: [416, 481] as Pt, length: 172, width: 94, turn: 26 }; // metres, long axis leaning right
+export const TRACK = { at: [416, 481] as Pt, length: 183, width: 101, turn: 26 }; // metres, long axis leaning right
 export const CRICKET: Pt[] = [[597, 222], [686, 208], [744, 252], [744, 268], [722, 300], [754, 322], [654, 478], [514, 372]];
 export const PARKING: Site[] = [site('parkWest', 1168, 325, 36, 46), site('parkEast', 1400, 309, 32, 30, 0)];
 /** One lap side of the athletics track for route finding: in at the courts, out by the west link. Not paved. */

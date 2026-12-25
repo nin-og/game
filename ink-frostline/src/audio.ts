@@ -34,55 +34,55 @@ interface CarSynthSpec {
 const CAR_SYNTH: Record<CarId, CarSynthSpec> = {
   // Crisp twin-turbo V8 grand tourer
   raven_gt: {
-    baseHz: 48, maxHz: 175,
+    baseHz: 44, maxHz: 221,
     harmonics: [['sawtooth', 1, 0.50], ['triangle', 2, 0.34], ['sawtooth', 1.5, 0.20], ['sine', 0.5, 0.42]],
     filterBase: 260, filterRange: 1450, filterQ: 1.6, drive: 1.6, lfoDepth: 0.14,
     turbo: { baseHz: 950, topHz: 2800, vol: 0.11 },
   },
   // Deep heavy-torque muscle / armored V8
   ironclad: {
-    baseHz: 34, maxHz: 118,
+    baseHz: 32, maxHz: 146,
     harmonics: [['sawtooth', 1, 0.58], ['sine', 0.5, 0.58], ['triangle', 1.5, 0.22], ['square', 2, 0.12]],
     filterBase: 190, filterRange: 900, filterQ: 1.3, drive: 2.2, lfoDepth: 0.22,
   },
   // Mid-tone rally boxer / off-roader with turbo whistle
   polar_x: {
-    baseHz: 42, maxHz: 142,
+    baseHz: 36, maxHz: 161,
     harmonics: [['sawtooth', 1, 0.46], ['triangle', 1.33, 0.32], ['sawtooth', 2, 0.22], ['sine', 0.5, 0.46]],
     filterBase: 230, filterRange: 1200, filterQ: 1.8, drive: 1.75, lfoDepth: 0.18,
     turbo: { baseHz: 820, topHz: 2500, vol: 0.13 },
   },
   // Smooth dual-inverter electric hypercar
   volt_v12: {
-    baseHz: 140, maxHz: 880,
+    baseHz: 94, maxHz: 710,
     harmonics: [['sine', 1, 0.52], ['triangle', 2, 0.28], ['sine', 3.01, 0.14], ['sine', 0.5, 0.26]],
     filterBase: 420, filterRange: 2600, filterQ: 2.2, drive: 0.35, lfoDepth: 0.02,
     electric: true,
   },
   // Sharp high-revving rally inline-4
   blizzard_rs: {
-    baseHz: 58, maxHz: 215,
+    baseHz: 41, maxHz: 249,
     harmonics: [['sawtooth', 1, 0.44], ['triangle', 2, 0.38], ['sawtooth', 3, 0.14], ['sine', 0.5, 0.30]],
     filterBase: 300, filterRange: 1650, filterQ: 1.7, drive: 1.5, lfoDepth: 0.12,
     turbo: { baseHz: 1100, topHz: 3200, vol: 0.12 },
   },
   // Aggressive supercharged high-rev screamer
   frostbite: {
-    baseHz: 62, maxHz: 240,
+    baseHz: 55, maxHz: 265,
     harmonics: [['sawtooth', 1, 0.46], ['sawtooth', 2, 0.26], ['triangle', 1.5, 0.28], ['sine', 0.5, 0.28]],
     filterBase: 340, filterRange: 1850, filterQ: 2.0, drive: 1.85, lfoDepth: 0.10,
     turbo: { baseHz: 1350, topHz: 3600, vol: 0.14 },
   },
-  // Sleek refined straight-6 purr
+  // Dual motor stealth drive
   ghostline: {
-    baseHz: 46, maxHz: 188,
-    harmonics: [['triangle', 1, 0.52], ['sawtooth', 1.5, 0.26], ['sine', 2, 0.30], ['sine', 0.5, 0.36]],
+    baseHz: 66, maxHz: 538,
+    harmonics: [['sine', 1, 0.39], ['sine', 1.008, 0.12], ['triangle', 2, 0.10], ['sine', 0.5, 0.32]],
     filterBase: 270, filterRange: 1350, filterQ: 1.4, drive: 1.15, lfoDepth: 0.09,
-    turbo: { baseHz: 1050, topHz: 2750, vol: 0.09 },
+    electric: true,
   },
   // Ultra-high-RPM turbine/formula edge
   icebreaker: {
-    baseHz: 74, maxHz: 295,
+    baseHz: 67, maxHz: 322,
     harmonics: [['sawtooth', 1, 0.40], ['triangle', 2, 0.34], ['sine', 3, 0.18], ['sine', 0.5, 0.24]],
     filterBase: 390, filterRange: 2150, filterQ: 2.1, drive: 1.35, lfoDepth: 0.08,
   },
@@ -298,9 +298,20 @@ export class InkAudio {
     lfo.start();
 
     const oscs: { osc: OscillatorNode; mult: number }[] = [];
+    // Combustion pulse trains retain a distinct firing rhythm as load changes.
+    const order = {raven_gt:4, ironclad:4, polar_x:3, volt_v12:1, blizzard_rs:2, frostbite:2, ghostline:1, icebreaker:5}[id];
+    const real = new Float32Array(25), imag = new Float32Array(25);
+    for (let n=1; n<imag.length; n++) {
+      const phase = n * (spec.drive * .31 + Math.sin(n*order)*.14);
+      const strength = (n % order === 0 ? 1.4 : .76) / Math.pow(n,.91);
+      real[n] = Math.sin(phase)*strength;
+      imag[n] = Math.cos(phase)*strength;
+    }
+    const pulses = ctx.createPeriodicWave(real,imag);
     for (const [type, mult, weight] of spec.harmonics) {
       const osc = ctx.createOscillator();
-      osc.type = type;
+      if (!spec.electric && mult===1) osc.setPeriodicWave(pulses);
+      else osc.type = type;
       osc.frequency.value = spec.baseHz * mult;
       const g = ctx.createGain();
       g.gain.value = weight;
@@ -426,7 +437,7 @@ export class InkAudio {
         this.gear = gear;
       }
       const inGear = clamp(ratio * gears - gear);
-      targetRev = ratio < 0.02 ? 0 : clamp(0.24 + inGear * 0.62 + gear * 0.04 + (boosting ? 0.14 : 0));
+      targetRev = ratio < 0.02 ? 0 : clamp(0.24 + inGear * 0.39 + gear * 0.083 + (boosting ? 0.14 : 0));
     } else {
       targetRev = clamp(ratio + (boosting ? 0.18 : 0));
     }
@@ -437,11 +448,11 @@ export class InkAudio {
     for (const o of rig.oscs) {
       this.ramp(o.osc.frequency, freq * o.mult, 0.045);
     }
-    this.ramp(rig.lfo.frequency, freq * 0.5, 0.05);
+    this.ramp(rig.lfo.frequency, freq * (spec.electric ? .018 : .25), 0.05);
 
-    const load = 0.58 + 0.42 * this.throttle;
+    const load = 0.42 + 0.58 * this.throttle;
     const idleAtten = ratio < 0.03 ? 0.42 : 1.0;
-    this.ramp(rig.groupGain.gain, load * idleAtten * fadeIn * 0.62, inGrace ? 0.12 : 0.06);
+    this.ramp(rig.groupGain.gain, load * idleAtten * fadeIn * 0.49, inGrace ? 0.12 : 0.06);
 
     const cutoff = spec.filterBase + spec.filterRange * (this.revSmooth * 0.72 + this.throttle * 0.28 + (boosting ? 0.22 : 0));
     this.ramp(rig.filter.frequency, cutoff, 0.06);

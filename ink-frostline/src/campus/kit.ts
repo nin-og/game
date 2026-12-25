@@ -159,6 +159,6 @@ export function sign(parent: THREE.Object3D, lines: string[], w: number, h: numb
       g.fillText(t, cw / 2, (ch / lines.length) * (i + 0.5));
     });
   }, false);
-  const m = mesh(parent, new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, transparent: bg === 'none', alphaTest: bg === 'none' ? 0.4 : 0 }), x, y, z, ry);
+  const m = mesh(parent, new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#fff2da', emissiveIntensity: 0.5, roughness: 0.7, transparent: bg === 'none', alphaTest: bg === 'none' ? 0.4 : 0 }), x, y, z, ry);
   return m;
 }

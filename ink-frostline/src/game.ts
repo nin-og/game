@@ -12,18 +12,20 @@ import { createGarage, SHOWROOM_VEHICLES } from './garage';
 import { initGarageUI } from './garage/GarageUI';
 import { suspension, type Chassis } from './suspension';
 import { initMobile } from './mobile';
+import { createOverheadTag, RoomClient, type OverheadTag, type RoomLobby } from './multiplayer';
 
-type Screen = 'menu' | 'maps' | 'mode' | 'play_car' | 'loading' | 'cars' | 'play' | 'pause' | 'end';
+type Screen = 'menu' | 'maps' | 'mode' | 'play_car' | 'room' | 'loading' | 'cars' | 'play' | 'pause' | 'end';
 type RacePhase = 'intro' | 'countdown' | 'go';
 interface TrailNode { x: number; z: number; time: number; v?: number; }
 interface TrailMesh { mesh: THREE.Mesh; update: (d: Driver, now: number) => void; }
 interface Driver extends Chassis {
   id: number; name: string; carIdx: number; car: THREE.Group; trailMesh: TrailMesh; color: string;
-  shieldBubble: THREE.Mesh;
+  shieldBubble: THREE.Mesh; overhead?: OverheadTag; isRemote?: boolean; killerId?: number | null;
+  targetX?: number; targetZ?: number; targetAngle?: number;
   x: number; z: number; angle: number; speed: number; steer: number; spin: number;
   hp: number; alive: boolean; shield: number; boost: number; boostCooldown: number; frozen: number;
   hasShield: boolean; hasRocket: boolean; hasChicken: boolean;
-  chickenBlind: number; hitCooldown: number; dmgStage: number;
+  chickenBlind: number; hitCooldown: number; trailGrace: number; dmgStage: number;
   charges: number; cool: number; item: PowerKind | null; trailLife: number;
   reverseHold: number; reverse: boolean; braking: boolean;
   kills: number; picks: number; cause: string; trail: TrailNode[]; wake: TrailNode[];
@@ -71,6 +73,11 @@ export function bootGame() {
   audio.maxSpeed = 26;
   const vfx = new InkVfx(scene);
 
+  const room = new RoomClient();
+  let isRoomMatch = false;
+  let spectateId: number | null = null;
+  let netSyncTimer = 0;
+  let myPlayerName = 'PLAYER';
   let screen: Screen = 'menu';
   let pausedFrom: 'menu' | 'play' = 'play';
   let selectedMap = Math.min(MAP_DEFS.length - 1, Math.max(0, Number(new URLSearchParams(location.search).get('map')) || 0));
@@ -425,20 +432,23 @@ export function bootGame() {
 
   function setScreen(next: Screen) {
     screen = next;
-    for (const id of ['scr-menu', 'scr-maps', 'scr-mode', 'scr-play-car', 'scr-loading', 'scr-cars', 'scr-pause', 'scr-end', 'hud-root']) {
+    for (const id of ['scr-menu', 'scr-maps', 'scr-mode', 'scr-play-car', 'scr-room', 'scr-loading', 'scr-cars', 'scr-pause', 'scr-end', 'hud-root']) {
       const el = document.getElementById(id);
       if (el) el.classList.add('hidden');
     }
-    const showCyber = next === 'maps' || next === 'mode' || next === 'play_car' || next === 'loading';
+    document.getElementById('spectate-bar')?.classList.toggle('hidden', !(next === 'play' && spectateId !== null));
+    const showCyber = next === 'maps' || next === 'mode' || next === 'play_car' || next === 'room' || next === 'loading';
     document.getElementById('cyber-bg')?.classList.toggle('hidden', !showCyber);
     document.getElementById('race-countdown')?.classList.toggle('hidden', next !== 'play' || racePhase === 'go');
-    mobile.setRacingVisible(next === 'play' && racePhase === 'go');
+    mobile.setRacingVisible(next === 'play' && racePhase === 'go' && spectateId === null);
     $('minimap-wrap').style.display = next === 'play' && racePhase === 'go' ? 'block' : 'none';
     if (next === 'menu') { $('scr-menu').classList.remove('hidden'); clearEntities(); showPreviewCar();
+      spectateId = null; isRoomMatch = false;
       garage.setCameraPreset('hero');
       $('home-model').textContent=VEHICLE_DEFS[selectedCar].name;
     }
     else if (next === 'maps') { $('scr-maps').classList.remove('hidden'); clearEntities(); hidePreviewCar(); renderMapCards(); }
+    else if (next === 'room') { $('scr-room').classList.remove('hidden'); }
     else if (next === 'mode') { $('scr-mode').classList.remove('hidden'); renderModeScreen(); }
     else if (next === 'play_car') { $('scr-play-car').classList.remove('hidden'); renderPlayCarScreen(); }
     else if (next === 'loading') { $('scr-loading').classList.remove('hidden'); }
@@ -520,7 +530,7 @@ export function bootGame() {
         speed: 0, steer: 0, spin: 0, hp: 200, alive: true,
         shield: 0, boost: 0, boostCooldown: 0, frozen: 0,
         hasShield: false, hasRocket: false, hasChicken: false,
-        chickenBlind: 0, hitCooldown: 0, dmgStage: 0,
+        chickenBlind: 0, hitCooldown: 0, trailGrace: 0, dmgStage: 0,
         charges: 0, cool: 0, item: null, trailLife: 6,
         reverseHold: 0, reverse: false, braking: false,
         kills: 0, picks: 0, cause: '', trail: [], wake: [],
@@ -575,7 +585,7 @@ export function bootGame() {
 
   function applyOneHitImpact(d: Driver, dmg: number, shakeAmt: number) {
     if (d.hitCooldown > 0) return false;
-    d.hitCooldown = 0.6; // One-hit collision law: damage + vibration happen ONCE per contact!
+    d.hitCooldown = 0.9; // One-hit collision law: damage + vibration happen ONCE per contact (ignores continuous wall scraping!)
     if (d.shield > 0) {
       d.shield = 0;
       d.shieldBubble.visible = false;
@@ -668,10 +678,14 @@ export function bootGame() {
   };
 
   const isReviewOpen = () => !document.getElementById('scr-review')?.classList.contains('hidden');
+  const isTypingInInput = () => {
+    const tag = document.activeElement?.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA';
+  };
 
   addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
-    // Keep all menu/game shortcuts disabled while typing inside the Review modal (Escape closes it)
+    // Keep all menu/game shortcuts disabled while typing inside the Review modal or Room inputs (Escape closes it)
     if (isReviewOpen()) {
       if (k === 'escape') {
         audio.play('transition');
@@ -679,6 +693,7 @@ export function bootGame() {
       }
       return;
     }
+    if (isTypingInInput()) return;
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].includes(k)) e.preventDefault();
     keys.add(k);
     if (screen === 'menu') {
@@ -746,6 +761,7 @@ export function bootGame() {
       d.boost = Math.max(0, d.boost - dt);
       d.boostCooldown = Math.max(0, d.boostCooldown - dt);
       d.hitCooldown = Math.max(0, d.hitCooldown - dt);
+      d.trailGrace = Math.max(0, d.trailGrace - dt);
       d.chickenBlind = Math.max(0, d.chickenBlind - dt);
       d.frozen = Math.max(0, d.frozen - dt);
       d.cool = Math.max(0, d.cool - dt);
@@ -804,7 +820,8 @@ export function bootGame() {
       );
       const startX = d.x, startZ = d.z;
       d.x = out[0]!; d.z = out[1]!; d.angle = out[2]!; d.speed = out[3]!;
-      d.steer = out[4]!; d.spin = out[5]!; d.reverseHold = out[6]!; d.hp = out[7]!;
+      // Do NOT take d.hp from out[7] (WASM subtracts -5 HP every frame on wall contact, bypassing hitCooldown!)
+      d.steer = out[4]!; d.spin = out[5]!; d.reverseHold = out[6]!;
       if (d.airborne) {
         d.angle = heading;
         d.speed = momentum * Math.exp(-0.025 * dt);
@@ -812,6 +829,8 @@ export function bootGame() {
         d.z = startZ + Math.sin(heading) * d.speed * dt;
       }
       d.reverse = out[8]! > 0.5; d.braking = out[9]! > 0.5;
+      // Refresh cooldown while actively scraping a wall/obstacle so holding against a wall NEVER deals repeated damage!
+      let hitThisFrame = out[10]! > 0.5;
       if (out[10]! > 0.5) applyOneHitImpact(d, 4, 0.14);
       if (map.campus) {
         // Subdivide boosted motion so the centre never crosses a thin fence in one step.
@@ -824,6 +843,7 @@ export function bootGame() {
           if (map.campus.push(d, 1.65)) contact = true;
         }
         if (contact) {
+          hitThisFrame = true;
           d.speed *= 0.62;
           applyOneHitImpact(d, 3, 0.11);
         }
@@ -831,12 +851,14 @@ export function bootGame() {
         for (const l of map.landmarks) {
           const dx = d.x - l.x, dz = d.z - l.z, dd = Math.hypot(dx, dz), minD = l.r + 1.65;
           if (dd < minD && dd > 0.001) {
+            hitThisFrame = true;
             d.x = l.x + dx / dd * minD; d.z = l.z + dz / dd * minD;
             d.speed *= 0.60;
             applyOneHitImpact(d, 3, 0.12);
           }
         }
       }
+      if (hitThisFrame) d.hitCooldown = 0.9;
 
       if (map.campus) {
         const impact = suspension(d, dt, groundY);
@@ -942,16 +964,27 @@ export function bootGame() {
       }
       for (const owner of drivers) {
         if (owner === a || !owner.alive || owner.trail.length === 0) continue;
+        if (a.trailGrace > 0) continue; // brief grace window so crossing the same trail line after Shield breaks never double-hits!
         if (a.y-groundY(a.x,a.z)<1.1 && checkTrailHitWasm(a.x, a.z, 1.5, owner.trail)) {
           if (a.shield > 0) {
             a.shield = 0;
+            a.trailGrace = 0.7; // lets your car cleanly cross through this 1 trail line!
             a.shieldBubble.visible = false;
             if (a.id === 0) { audio.play('shield'); vfx.addShake(0.14); }
             vfx.burst(a.x, a.z, '#00e1ff', 18, false, groundY(a.x, a.z));
             break;
           }
           vfx.burst(a.x, a.z, a.color, 34, true, groundY(a.x, a.z)); audio.play('elim');
-          a.alive = false; a.cause = `Hit ${owner.name} trail`; a.trail.length = 0; owner.kills++; break;
+          a.alive = false; a.killerId = owner.id; a.cause = `Hit ${owner.name} trail`; a.trail.length = 0; owner.kills++;
+          if (a.id === 0) {
+            spectateId = owner.id;
+            const sb = document.getElementById('spectate-bar');
+            const sl = document.getElementById('spectate-label');
+            if (sl) sl.textContent = `SPECTATING ${owner.name.toUpperCase()}`;
+            if (sb) sb.classList.remove('hidden');
+            if (isRoomMatch) room.sendElim(owner.id, a.cause);
+          }
+          break;
         }
       }
     }
@@ -1036,11 +1069,13 @@ export function bootGame() {
     }
 
     const aliveList = drivers.filter(d => d.alive);
-    if (!testDriveMode && (aliveList.length <= 1 || !drivers[0]!.alive)) {
+    if (!testDriveMode && aliveList.length <= 1) {
+      spectateId = null;
+      document.getElementById('spectate-bar')?.classList.add('hidden');
       const win = drivers[0]!.alive;
       audio.updateEngine(0, false, false);
       audio.play(win ? 'win' : 'lose');
-      $('end-title').textContent = win ? 'VICTORY' : 'DEFEAT';
+      $('end-title').textContent = win ? 'VICTORY' : `${aliveList[0]?.name.toUpperCase() ?? 'MATCH'} WINS`;
       $('end-sub').textContent = win ? 'Last driver standing!' : drivers[0]!.cause;
       $('end-stats').textContent = `Eliminations: ${drivers[0]!.kills}  •  Pickups: ${drivers[0]!.picks}  •  Time: ${formatTime(matchTime)}`;
       setScreen('end');
@@ -1260,8 +1295,215 @@ export function bootGame() {
     }
   }
 
-  // Main menu 3 buttons: PLAY -> maps -> mode -> play_car -> loading -> race, GARAGE -> cars, SETTINGS -> pause
+  // Main menu buttons: PLAY -> maps -> mode -> play_car -> loading -> race, ROOMS -> room, GARAGE -> cars, SETTINGS -> pause
   $('btn-play-now').onclick = () => { audio.unlock(); void lockLandscape(); audio.play('confirm'); setScreen('maps'); };
+  document.getElementById('btn-multi')?.addEventListener('click', () => {
+    audio.unlock(); void lockLandscape(); audio.play('confirm');
+    document.getElementById('room-entry')?.classList.remove('hidden');
+    document.getElementById('room-lobby')?.classList.add('hidden');
+    setScreen('room');
+  });
+  document.getElementById('btn-room-back')?.addEventListener('click', () => {
+    room.close();
+    audio.play('transition');
+    setScreen('menu');
+  });
+  document.getElementById('btn-spec-menu')?.addEventListener('click', () => {
+    room.close();
+    spectateId = null;
+    document.getElementById('spectate-bar')?.classList.add('hidden');
+    setScreen('menu');
+  });
+
+  const renderRoomLobby = (lobby: RoomLobby) => {
+    document.getElementById('room-entry')?.classList.add('hidden');
+    document.getElementById('room-lobby')?.classList.remove('hidden');
+    const isHost = lobby.hostId === room.you;
+    const codeTop = document.getElementById('room-code-top');
+    const codeBig = document.getElementById('room-code-big');
+    if (codeTop) codeTop.textContent = `CODE: ${lobby.code}`;
+    if (codeBig) codeBig.textContent = lobby.code;
+    const pWrap = document.getElementById('room-players');
+    if (pWrap) {
+      pWrap.innerHTML = lobby.players.map(p =>
+        `<div class="room-player"><span class="room-dot" style="background:${p.color}"></span><span>${p.name}${p.id === lobby.hostId ? ' ★' : ''}${p.id === room.you ? ' (YOU)' : ''}</span></div>`,
+      ).join('');
+    }
+    const carPills = document.getElementById('room-car-pills');
+    if (carPills) {
+      carPills.innerHTML = '';
+      VEHICLE_DEFS.forEach(v => {
+        const b = document.createElement('button');
+        b.className = 'wiz-pill' + (selectedCar === v.id ? ' selected' : '');
+        b.textContent = v.name.toUpperCase();
+        b.onclick = () => {
+          audio.play('click');
+          selectedCar = v.id;
+          room.updateMe(myPlayerName, selectedCar);
+          renderRoomLobby(lobby);
+        };
+        carPills.appendChild(b);
+      });
+    }
+    const mapRow = document.getElementById('room-map-row');
+    if (mapRow) mapRow.classList.toggle('hidden', !isHost);
+    if (isHost) {
+      const mp = document.getElementById('room-map-pills');
+      if (mp) {
+        mp.innerHTML = '';
+        MAP_DEFS.forEach(m => {
+          const b = document.createElement('button');
+          b.className = 'wiz-pill' + (lobby.mapId === m.id ? ' selected' : '');
+          b.textContent = m.name.toUpperCase();
+          b.onclick = () => { audio.play('click'); selectedMap = m.id; room.hostConfig(m.id, lobby.timeOfDay); };
+          mp.appendChild(b);
+        });
+      }
+      const tp = document.getElementById('room-time-pills');
+      if (tp) {
+        tp.innerHTML = '';
+        TIME_OF_DAY_ORDER.forEach(tod => {
+          const b = document.createElement('button');
+          b.className = 'wiz-pill' + (lobby.timeOfDay === tod ? ' selected' : '');
+          b.textContent = tod.toUpperCase();
+          b.onclick = () => { audio.play('click'); timeOfDay = tod; room.hostConfig(lobby.mapId, tod); };
+          tp.appendChild(b);
+        });
+      }
+    }
+    const startBtn = document.getElementById('btn-room-start') as HTMLButtonElement | null;
+    if (startBtn) startBtn.classList.toggle('hidden', !isHost);
+    const lStatus = document.getElementById('room-lobby-status');
+    if (lStatus) lStatus.textContent = isHost ? `${lobby.players.length}/6 players ready` : 'Waiting for host to start...';
+  };
+
+  const startRoomMatch = async (lobby: RoomLobby) => {
+    isRoomMatch = true;
+    testDriveMode = false;
+    spectateId = null;
+    selectedMap = lobby.mapId;
+    timeOfDay = lobby.timeOfDay as TimeOfDay;
+    const meInfo = lobby.players.find(p => p.id === room.you);
+    if (meInfo) { selectedCar = meInfo.carIdx; selectedBodyColor = meInfo.color; selectedTrailColor = meInfo.color; }
+    setScreen('loading');
+    setLoadProgress(18, `LOADING ${MAP_DEFS[selectedMap]!.name.toUpperCase()}...`);
+    await rebuildWorld(selectedMap);
+    if (!currentMap) return;
+    world.setTimeOfDay(timeOfDay);
+    clearEntities();
+    await preloadPowerupModels();
+    matchTime = 0; phase = 0; stepTime = 21;
+    const total = lobby.players.length;
+    const rad = currentMap.def.radius * 0.56;
+    lobby.players.forEach((p, idx) => {
+      const isMe = p.id === room.you;
+      const campSp = currentMap!.campus?.spawns[idx % currentMap!.campus.spawns.length];
+      const a = (idx / Math.max(1, total)) * Math.PI * 2;
+      const sx = campSp ? campSp.x : Math.sin(a) * rad;
+      const sz = campSp ? campSp.z : Math.cos(a) * rad;
+      const sAngle = campSp ? campSp.angle : Math.atan2(-sz, -sx);
+      const car = buildVehicle(p.carIdx, p.color);
+      const shieldBubble = new THREE.Mesh(
+        new THREE.SphereGeometry(2.35, 18, 12),
+        new THREE.MeshBasicMaterial({ color: '#00e1ff', transparent: true, opacity: 0.24, depthWrite: false }),
+      );
+      shieldBubble.position.y = 0.9;
+      shieldBubble.visible = false;
+      car.add(shieldBubble);
+      const overhead = createOverheadTag(p.name, p.color);
+      car.add(overhead.sprite);
+      scene.add(car);
+      const trailMesh = makeTrailMesh(p.color);
+      drivers.push({
+        id: isMe ? 0 : p.id,
+        name: p.name,
+        carIdx: p.carIdx,
+        car, trailMesh, shieldBubble, overhead,
+        isRemote: !isMe,
+        color: p.color,
+        x: sx, z: sz, targetX: sx, targetZ: sz, angle: sAngle, targetAngle: sAngle,
+        y: groundY(sx, sz), vy: 0, pitch: 0, roll: 0, airborne: false,
+        speed: 0, steer: 0, spin: 0, hp: 200, alive: true,
+        shield: 0, boost: 0, boostCooldown: 0, frozen: 0,
+        hasShield: false, hasRocket: false, hasChicken: false,
+        chickenBlind: 0, hitCooldown: 0, trailGrace: 0, dmgStage: 0,
+        charges: 0, cool: 0, item: null, trailLife: 6,
+        reverseHold: 0, reverse: false, braking: false,
+        kills: 0, picks: 0, cause: '', trail: [], wake: [],
+        cp: 0, steamHide: 0, ai: null,
+      });
+    });
+    // Ensure local player is always at drivers[0] for HUD/camera consistency
+    drivers.sort((a, b) => (a.isRemote ? 1 : 0) - (b.isRemote ? 1 : 0));
+    renderer.compile(scene, camera);
+    currentMap.campus?.updateVisibility(drivers[0]!.x, drivers[0]!.z, 200, quality !== 'low');
+    racePhase = 'countdown';
+    countdownTimer = 3.2;
+    lastCountdownNum = -1;
+    setScreen('play');
+    updateHUD(true);
+  };
+
+  room.onLobby = renderRoomLobby;
+  room.onStart = l => { void startRoomMatch(l); };
+  room.onState = s => {
+    const d = drivers.find(o => o.isRemote && o.id === s.id);
+    if (!d) return;
+    d.targetX = s.x; d.targetZ = s.z; d.targetAngle = s.angle;
+    d.speed = s.speed; d.steer = s.steer; d.hp = s.hp; d.alive = s.alive;
+    d.shield = s.shield; d.boost = s.boost; d.braking = !!s.braking; d.reverse = !!s.reverse;
+    d.shieldBubble.visible = s.shield > 0;
+    d.overhead?.update(s.hp);
+  };
+  room.onElim = (victimId, killerId, cause) => {
+    const v = drivers.find(o => o.isRemote && o.id === victimId);
+    if (v) { v.alive = false; v.killerId = killerId; v.cause = cause; v.trail.length = 0; }
+  };
+  room.onLeft = id => {
+    const idx = drivers.findIndex(o => o.isRemote && o.id === id);
+    if (idx >= 0) {
+      const rem = drivers[idx]!;
+      scene.remove(rem.car); scene.remove(rem.trailMesh.mesh);
+      drivers.splice(idx, 1);
+    }
+  };
+  room.onError = err => {
+    const st = document.getElementById('room-status');
+    if (st) { st.classList.add('err'); st.textContent = err; }
+  };
+
+  document.getElementById('btn-room-create')?.addEventListener('click', async () => {
+    myPlayerName = (document.getElementById('room-name') as HTMLInputElement).value.trim() || 'Host';
+    const url = (document.getElementById('room-server') as HTMLInputElement).value.trim();
+    const st = document.getElementById('room-status');
+    if (st) { st.classList.remove('err'); st.textContent = 'Creating room...'; }
+    try {
+      await room.createRoom(url, myPlayerName, selectedCar, selectedMap, timeOfDay);
+    } catch {
+      if (st) { st.classList.add('err'); st.textContent = 'Could not connect to room server. Run: cd server && npm start'; }
+    }
+  });
+  document.getElementById('btn-room-join')?.addEventListener('click', async () => {
+    myPlayerName = (document.getElementById('room-name') as HTMLInputElement).value.trim() || 'Player';
+    const code = (document.getElementById('room-code-in') as HTMLInputElement).value.trim().toUpperCase();
+    const url = (document.getElementById('room-server') as HTMLInputElement).value.trim();
+    const st = document.getElementById('room-status');
+    if (code.length < 4) { if (st) { st.classList.add('err'); st.textContent = 'Enter 4-letter room code.'; } return; }
+    if (st) { st.classList.remove('err'); st.textContent = 'Joining room...'; }
+    try {
+      await room.joinRoom(url, code, myPlayerName, selectedCar);
+    } catch {
+      if (st) { st.classList.add('err'); st.textContent = 'Could not connect to room server.'; }
+    }
+  });
+  document.getElementById('btn-room-copy')?.addEventListener('click', () => {
+    if (room.lobby?.code) void navigator.clipboard?.writeText(room.lobby.code);
+    audio.play('click');
+  });
+  document.getElementById('btn-room-start')?.addEventListener('click', () => {
+    audio.play('confirm');
+    room.startMatch();
+  });
   $('btn-cars').onclick = () => { audio.unlock(); void lockLandscape(); audio.play('transition'); setScreen('cars'); };
   $('btn-map-next').onclick = () => { audio.unlock(); audio.play('confirm'); setScreen('mode'); };
   $('btn-map-back').onclick = () => { audio.play('transition'); setScreen('menu'); };
@@ -1528,7 +1770,19 @@ export function bootGame() {
           mobile.setRacingVisible(true);
           $('minimap-wrap').style.display = 'block';
         }
-        const me = drivers[0];
+        const me = (spectateId !== null ? drivers.find(o => o.id === spectateId && o.alive) : null) ?? drivers[0];
+        if (isRoomMatch && drivers[0]?.alive) {
+          netSyncTimer += dt;
+          if (netSyncTimer >= 0.05) {
+            netSyncTimer = 0;
+            const localD = drivers[0]!;
+            room.sendState({
+              x: localD.x, z: localD.z, angle: localD.angle, speed: localD.speed, steer: localD.steer,
+              hp: localD.hp, alive: localD.alive, shield: localD.shield, boost: localD.boost,
+              braking: localD.braking, reverse: localD.reverse,
+            });
+          }
+        }
         if (me) {
           const meY = groundY(me.x, me.z);
           const cx = me.x - Math.cos(me.angle) * 11.5, cz = me.z - Math.sin(me.angle) * 11.5;
@@ -1554,8 +1808,32 @@ export function bootGame() {
           if (d.alive && !d.airborne && (d.braking || (Math.abs(d.steer) > 0.35 && Math.abs(d.speed) > 6)) && Math.random() < smoothDt * (isTouchDevice ? 10 : 20)) vfx.spawnSkid(d.x, d.z, d.angle, gy);
         }
         for (const p of pickups) { p.mesh.rotation.y = t * 2.2; p.mesh.position.y = groundY(p.x, p.z) + 1.3 + Math.sin(t * 3 + p.x) * 0.25; }
-        const me = drivers[0];
+        const me = (spectateId !== null ? drivers.find(o => o.id === spectateId && o.alive) : null) ?? drivers[0];
+        if (isRoomMatch && drivers[0]?.alive) {
+          netSyncTimer += dt;
+          if (netSyncTimer >= 0.05) {
+            netSyncTimer = 0;
+            const localD = drivers[0]!;
+            room.sendState({
+              x: localD.x, z: localD.z, angle: localD.angle, speed: localD.speed, steer: localD.steer,
+              hp: localD.hp, alive: localD.alive, shield: localD.shield, boost: localD.boost,
+              braking: localD.braking, reverse: localD.reverse,
+            });
+          }
+        }
         if (me) {
+          for (const d of drivers) {
+            if (!d.alive) continue;
+            if (d.isRemote) {
+              d.x += ((d.targetX ?? d.x) - d.x) * Math.min(1, dt * 12);
+              d.z += ((d.targetZ ?? d.z) - d.z) * Math.min(1, dt * 12);
+              const da = Math.atan2(Math.sin((d.targetAngle ?? d.angle) - d.angle), Math.cos((d.targetAngle ?? d.angle) - d.angle));
+              d.angle += da * Math.min(1, dt * 12);
+              d.overhead?.update(d.hp);
+              continue;
+            }
+            d.overhead?.update(d.hp);
+          }
           const onIce = currentMap!.icePatches.some(ip => Math.hypot(me.x - ip.x, me.z - ip.z) < ip.r);
           const mapId = currentMap!.def.id;
           const surface: Surface = onIce ? 'ice' : (mapId === 1 ? 'ice' : mapId === 4 ? 'snow' : mapId === 2 ? 'gravel' : 'asphalt');

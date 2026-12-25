@@ -15,11 +15,10 @@ const HEIGHT: Record<string, number> = { MainGate: 1, Roundabout: 1, Canteen: 0.
 
 /** Ground-plan outlines in model units, [x0, x1, z0, z1], used for collisions. */
 const SOLID: Record<string, [number, number, number, number][]> = {
-  AcademicBlock: [[-0.55, 0.62, -0.66, -0.3], [-0.55, 0.62, 0.3, 0.66], [0.2, 0.68, -0.3, 0.3]],
-  AdminBlock: [[-0.58, 0.58, -0.24, 0.2], [-0.2, 0.2, 0.2, 0.37]],
+  AcademicBlock: [[-0.54, 0.53, -0.625, -0.30], [-0.54, 0.53, 0.30, 0.625], [0.2, 0.53, -0.31, 0.31], [0.53, 0.73, -0.25, 0.25]],
+  AdminBlock: [[-0.567, 0.567, -0.224, 0.224], [-0.25, 0.25, 0.224, 0.25], [-0.15, 0.15, 0.25, 0.35]],
   Hostel_Bipasha: [[-0.4, 0.4, -0.4, 0.4], [-0.1, 0.1, 0.4, 0.48]],
   Canteen: [[-0.08, 0.11, -0.12, 0.16]],
-  OAT: [[-0.15, 0.15, -0.15, 0.15]],
   PowerHouse: [[-0.17, 0.17, -0.2, 0.25]],
   PowerHouseAux: [[-0.19, 0.19, -0.1, 0.1]],
   WaterSewage: [[-0.21, 0.21, -0.18, 0.18]],
@@ -36,10 +35,36 @@ const coursing = canvasTex(256, 256, g => {
     g.fillStyle = `rgb(${k},${k},${k})`; g.fillRect(x + 2, y + 2, 256 / 7 - 3, 256 / 14 - 3);
   }
 });
+// Recessed, divided lights. The atlas repeats in world metres across baked facades.
+const panes = canvasTex(512, 512, (g, w, h) => {
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) {
+    const x = i * 128, y = j * 256;
+    const tint = g.createLinearGradient(x, y, x + 30, y + 256);
+    tint.addColorStop(0, '#182633');
+    tint.addColorStop(0.55, '#62849a');
+    tint.addColorStop(1, '#243648');
+    g.fillStyle = tint; g.fillRect(x, y, 128, 256);
+    g.fillStyle = '#122333'; g.fillRect(x, y, 6, 256); g.fillRect(x, y, 128, 9);
+    g.fillRect(x, y + 61, 128, 4);
+    g.fillStyle = '#adc1ce'; g.fillRect(x + 6, y, 2, 256);
+  }
+});
+const interiors = canvasTex(512, 512, g => {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512);
+  for (const [x, y] of [[0, 0], [128, 0], [384, 256]]) {
+    const glow = g.createLinearGradient(0, y, 0, y + 256);
+    glow.addColorStop(0, '#ffbf76'); glow.addColorStop(1, '#422414');
+    g.fillStyle = glow; g.fillRect(x + 9, y + 66, 118, 188);
+    for (let i = 0; i < 9; i++) g.fillRect(x + 9, y + 11 + i * 5, 118, 3);
+  }
+});
+const glazing = new THREE.MeshPhysicalMaterial({ map: panes, emissiveMap: interiors, emissive: '#ffedcd',
+  metalness: 0.46, roughness: 0.15, clearcoat: 1, envMapIntensity: 1.25, side: THREE.DoubleSide });
+glazing.userData.tile = 4.2;
 const cache = new Map<string, THREE.Material>();
 function material(key: string): THREE.Material {
   if (key === 'snow') return M.snow;
-  if (key === 'lit') return M.window;
+  if (key === 'lit') return glazing;
   if (key === 'roofRed') return M.tile;
   if (key === 'roofGreen') return M.greenRoof;
   let m = cache.get(key);

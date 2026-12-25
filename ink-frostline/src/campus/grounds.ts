@@ -4,9 +4,9 @@ import { box, canvasTex, M, mesh } from './kit';
 import { fbm } from '../materials';
 import { TRACK, W, type Pt } from './data';
 import { BOWL, CRICKET_DEPTH, CRICKET_POLY, gridLines, heightAt } from './terrain';
-import { floodlight, post } from './sports';
+import { floodlight, post, type Obstacle } from './sports';
 
-const LANE = 9.5; // width of the sand track
+const LANE = 9.76; // width of the sand track
 const BLADES_FAR = 58; // metres beyond which the blades are dropped and the turf alone shows
 
 const seeded = (s: number) => () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -153,7 +153,7 @@ const inPoly = (x: number, z: number, poly: Pt[]) => {
 };
 
 /** Football pitch of real grass inside a plain sand running track, with goals and floodlights. */
-export function athletics(root: THREE.Object3D, tile: THREE.Object3D) {
+export function athletics(root: THREE.Object3D, tile: THREE.Object3D, solid: Obstacle) {
   const [cx, cz] = W(TRACK.at), a = (TRACK.turn * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
   const { length, width } = TRACK, half = (length - width) / 2;
   const toWorld = ([x, z]: Pt): Pt => [cx + x * cos - z * sin, cz + x * sin + z * cos];
@@ -166,7 +166,31 @@ export function athletics(root: THREE.Object3D, tile: THREE.Object3D) {
   };
   const outer = capsule(width / 2), inner = capsule(width / 2 - LANE);
 
-  // the track: sand and nothing else
+  // A narrow grass shoulder ties the track into the snow beyond its kerb.
+  const verge = surfaceBuilder(toWorld, 0.031), apron = capsule(width / 2 + 2.4);
+  for (let i = 0; i < outer.length; i++) {
+    const j = (i + 1) % outer.length;
+    verge.add([outer[i], outer[j], apron[j], apron[i]], () => '#84956a', 4);
+  }
+  verge.mesh(root, turfMaterial(), 'TrackShoulder');
+  // Two banks of seating with a central stair aisle and warm riser lighting.
+  const edge = width / 2 + 3;
+  solid(edge + 2.4, 0, 4.8, 33);
+  for (let row = 0; row < 6; row++) {
+    const x = edge + row * 0.8 + 0.4, h = 0.37 * (row + 1);
+    for (const e of [-1, 1]) {
+      box(tile, 0.8, h, 15, M.slab, x, h / 2, e * 9);
+      box(tile, 0.6, 0.12, 14.8, row % 3 ? M.navy : M.frame, x, h + 0.06, e * 9);
+      box(tile, 0.04, 0.045, 1.2, M.lamp, x - 0.41, h - 0.12, e * 2.2);
+    }
+    for (let i = 0; i < 2; i++) {
+      const rise = h - (1 - i) * 0.185;
+      box(tile, 0.4, rise, 3, M.granite, x + (i - 0.5) * 0.4, rise / 2, 0);
+    }
+  }
+  for (let i = -8; i <= 8; i++) box(tile, 0.08, 1, 0.08, M.iron, edge + 4.75, 2.72, i * 2);
+  box(tile, 0.1, 0.1, 33, M.iron, edge + 4.75, 3.22, 0);
+
   const sand = new THREE.MeshStandardMaterial({ map: grain('#c4a270', ['#d8bd8d', '#a9875a', '#e2cda2', '#8f744f', '#bd9c6b'], 16000, 2.5, 29), vertexColors: true, roughness: 1, envMapIntensity: 0.35 });
   const track = surfaceBuilder(toWorld, 0.05);
   const n = outer.length;
@@ -177,6 +201,15 @@ export function athletics(root: THREE.Object3D, tile: THREE.Object3D) {
   }
   track.mesh(root, sand, 'SandTrack');
 
+  const lanes = surfaceBuilder(toWorld, 0.064);
+  for (let lane = 0; lane <= 8; lane++) {
+    const r = width / 2 - lane * LANE / 8, a = capsule(r), b = capsule(r - 0.085);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      lanes.add([a[i], a[j], b[j], b[i]], () => '#fff5dc', 4);
+    }
+  }
+  lanes.mesh(root, new THREE.MeshStandardMaterial({ vertexColors: true }), 'LaneLines');
   // the pitch, mown in stripes
   const STRIPES = ['#5f8f38', '#73a344'], BAND = 9;
   const stripe = (lz: number) => STRIPES[((Math.floor(lz / BAND) % 2) + 2) % 2]!;
@@ -189,7 +222,7 @@ export function athletics(root: THREE.Object3D, tile: THREE.Object3D) {
   pitch.mesh(root, turfMaterial(), 'FootballTurf');
 
   // chalk lines
-  const fw = width - LANE * 2 - 10, fl = 100;
+  const fw = 70, fl = 110;
   type Seg = [number, number, number, number];
   const lines: Seg[] = [];
   const rect = (x0: number, z0: number, x1: number, z1: number) => lines.push([x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]);
@@ -216,7 +249,11 @@ export function athletics(root: THREE.Object3D, tile: THREE.Object3D) {
   }, 0.19);
 
   for (const e of [-1, 1]) {
-    const z = e * 50;
+    const z = e * fl / 2;
+    for (const side of [-1, 1]) {
+      solid(side * 3.7, z + e, 0.24, 2.24);
+      solid(side * (width / 2 + 2), e * half, 0.56, 0.56);
+    }
     for (const x of [-3.7, 3.7]) { post(tile, x, z, 2.4, M.frame); post(tile, x, z + e * 2, 1.4, M.frame); }
     box(tile, 7.5, 0.14, 0.14, M.frame, 0, 2.4, z);
     for (let x = -3.4; x < 3.5; x += 0.7) box(tile, 0.03, 0.03, 2.1, M.pole, x, 2.36, z + e * 1);
@@ -226,7 +263,7 @@ export function athletics(root: THREE.Object3D, tile: THREE.Object3D) {
 }
 
 /** The sunken cricket ground: mown rings down the slopes, a clay pitch, rope, stumps and one floodlight. */
-export function cricket(root: THREE.Object3D, tile: THREE.Object3D, ox: number, oz: number) {
+export function cricket(root: THREE.Object3D, tile: THREE.Object3D, ox: number, oz: number, solid: Obstacle) {
   const RINGS = ['#5b8a36', '#709f41'], TURN = 0.5, cos = Math.cos(TURN), sin = Math.sin(TURN);
   // the banks are left a darker, rougher green than the mown outfield, so the slope reads from the car
   const onBank = (x: number, z: number) => { const h = heightAt(x, z); return h < -0.06 && h > -CRICKET_DEPTH + 0.06; };
@@ -258,11 +295,11 @@ export function cricket(root: THREE.Object3D, tile: THREE.Object3D, ox: number, 
 
   // boundary rope
   const rope = surfaceBuilder(same, 0.14);
+  // An oval centred on the crease, aligned with the pitch and clear of the banks.
+  const oval = (a: number, inset: number) => fromPitch([(50 - inset) * Math.cos(a), (56 - inset) * Math.sin(a)]);
   for (let i = 0; i < 200; i++) {
-    const t = (i / 200) * Math.PI * 2, u = ((i + 1) / 200) * Math.PI * 2;
-    const at = (a: number, r: number): Pt => [ox + Math.cos(a) * r, oz + Math.sin(a) * r];
-    if (!inPoly(...at(t, 57), CRICKET_POLY) || !inPoly(...at(u, 57), CRICKET_POLY)) continue;
-    rope.add([at(t, 57), at(u, 57), at(u, 56.6), at(t, 56.6)], () => '#f4f1e6', 2);
+    const t = i * Math.PI / 100, u = (i + 1) * Math.PI / 100;
+    rope.add([oval(t, 0), oval(u, 0), oval(u, 0.32), oval(t, 0.32)], () => '#f4f1e6', 2);
   }
   rope.mesh(root, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'BoundaryRope');
 
@@ -275,7 +312,7 @@ export function cricket(root: THREE.Object3D, tile: THREE.Object3D, ox: number, 
 
   const floor = heightAt(ox, oz);
   for (const e of [-1, 1]) for (const k of [-0.12, 0, 0.12]) {
-    const [x, z] = fromPitch([k, e * 10]);
+    const [x, z] = fromPitch([k, e * 10.06]);
     post(tile, x - ox, z - oz, 0.75, M.frame).position.y += floor;
   }
   // floodlight on the eastern side of the outfield
@@ -283,5 +320,6 @@ export function cricket(root: THREE.Object3D, tile: THREE.Object3D, ox: number, 
   lamp.position.set(fx, heightAt(ox + fx, oz + fz), fz);
   tile.add(lamp);
   floodlight(lamp, 0, 0);
+  solid(fx, fz, 0.56, 0.56);
   return { lights: [[ox + fx - 20, oz + fz], [ox - 15, oz - 20], [ox - 10, oz + 25]] as Pt[] };
 }

@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { groundMaps } from './kit';
 import { PALETTE } from '../materials';
 import { core, texFromWasm } from '../wasm';
-import { PARKING, W, wx, wz, M_PER_PX, FLAG, type Pt } from './data';
-import type { Road } from './geom';
+import { COURTS, TRACK, PARKING, W, wx, wz, M_PER_PX, FLAG, type Pt } from './data';
+import { nearestOnPath, type Road } from './geom';
 import { BOWL, gridLines, heightAt } from './terrain';
 
 export const EXTENT = { w: 1600, h: 800 };
-const TW = 1024, TH = 512;
+const TW = 2048, TH = 1024;
 
 /** Snow-country asphalt synthesized in Rust/WASM. */
 const asphalt = () => {
@@ -40,6 +40,54 @@ function paint(g: CanvasRenderingContext2D, roads: Road[], c: { base: string | C
   const path = (pts: Pt[]) => { g.beginPath(); pts.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); };
   g.fillStyle = c.lawn;
   for (const poly of lawns) { path(poly); g.closePath(); g.fill(); }
+  g.strokeStyle = c.lawn;
+  for (const r of roads) {
+    path(r.pts);
+    g.lineWidth = r.width + (r.width >= 8 ? 15 : 9);
+    g.stroke();
+  }
+  // Paint the aprons in the same mask as the carriageway to avoid floating decals.
+  for (const site of COURTS) {
+    const [x, z] = W(site.at), a = site.turn * Math.PI / 180;
+    const w = site.size[0] * M_PER_PX, d = site.size[1] * M_PER_PX;
+    const near = roads.map(r => nearestOnPath([x, z], r.pts)).sort((a, b) => a.d - b.d)[0];
+    g.save();
+    g.translate(x, z);
+    g.rotate(a);
+    g.strokeStyle = c.lawn;
+    g.lineWidth = 4;
+    g.strokeRect(-w / 2 - 3, -d / 2 - 3, w + 6, d + 6);
+    g.strokeStyle = c.paver;
+    g.lineWidth = 2.3;
+    g.strokeRect(-w / 2 - 1.1, -d / 2 - 1.1, w + 2.2, d + 2.2);
+    g.restore();
+    // Continue the path through the grass margin.
+    g.strokeStyle = c.paver;
+    g.lineWidth = 2.5;
+    path([[x, z], [near.x, near.z]]);
+    g.stroke();
+  }
+  g.save();
+  g.translate(...W(TRACK.at));
+  g.rotate(TRACK.turn * Math.PI / 180);
+  g.lineWidth = TRACK.width + 14;
+  g.strokeStyle = c.lawn;
+  const half = (TRACK.length - TRACK.width) / 2;
+  path([[0, -half], [0, half]]);
+  g.stroke();
+  g.restore();
+  // Paved arrival squares extend from the doorsteps to the campus path network.
+  for (const [u,v,w,d,turn] of [
+    [660,183,24,9,0], [811,182,22,9,0], [1290,384,30,18,.05],
+    [1269,223,8,22,.05], [1018,198,14,5,0], [1028,239,21,10,-.21],
+    [1680,166,8,18,-.15]
+  ]) {
+    g.save();
+    g.translate(wx(u),wz(v)); g.rotate(turn);
+    g.fillStyle=c.paver;
+    g.fillRect(-w/2,-d/2,w,d);
+    g.restore();
+  }
   // footpaths beside the bigger roads, then the carriageways on top
   g.strokeStyle = c.paver;
   for (const r of roads) if (r.width >= 8) { path(r.pts); g.lineWidth = r.width + 6; g.stroke(); }
@@ -180,7 +228,7 @@ export function buildGround(roads: Road[], lawns: Pt[][]) {
       c = mix(c, snow * vec3(0.94, 0.97, 1.0), frostEdge * 0.55);
 
       // Slush & pavers on footpaths
-      c = mix(c, texture2D(tPaver, vXZ / 4.0).rgb, smoothstep(0.35, 0.65, m.g) * (0.28 + 0.38 * smoothstep(0.4, 0.65, n1.r)));
+      c = mix(c, texture2D(tPaver, vXZ / 4.0).rgb, smoothstep(0.35, 0.65, m.g) * (0.55 + 0.35 * smoothstep(0.4, 0.65, n1.r)));
 
       // Asphalt roads with subtle snow drift & damp worn wheel ruts
       float road = smoothstep(0.42, 0.62, m.r);
@@ -204,7 +252,7 @@ export function buildGround(roads: Road[], lawns: Pt[][]) {
       float baseRough = mix(0.76, 0.95, aorR.g);
       // Grass slightly rougher, snow sparkling mid-high, wet ruts sleek & reflective
       roughnessFactor = mix(baseRough, 0.92, gGrass * 0.7);
-      roughnessFactor = mix(roughnessFactor, 0.30, gRut);`,
+      roughnessFactor = mix(roughnessFactor, 0.51, gRut);`,
         )
         .replace(
           '#include <dithering_fragment>',

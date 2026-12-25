@@ -1,14 +1,7 @@
-// FROSTLINE Premium Cinematic 3D Automotive Showroom Facade
-// Wires all modular architecture, landscape, organic pine forest, snowfall, lighting & camera systems
 import * as THREE from 'three';
-import { createMaterialLibrary } from './garage/MaterialLibrary';
-import { buildGarageArchitecture } from './garage/GarageArchitecture';
-import { buildShowroomPlatform } from './garage/ShowroomPlatform';
-import { buildWinterLandscape } from './garage/WinterLandscape';
-import { buildPineForest } from './garage/PineForest';
-import { createSnowfallSystem } from './garage/SnowfallSystem';
+import { studio } from './garage/Studio';
 import { setupGarageLighting } from './garage/GarageLighting';
-import { populateGarageEnvironment } from './garage/GarageEnvironment';
+
 import { CinematicCamera, CameraPreset } from './garage/CinematicCamera';
 import { buildPresentedCar, PresentedCar } from './garage/VehiclePresentation';
 import { SHOWROOM_VEHICLES, VehicleSpec } from './garage/VehicleData';
@@ -37,14 +30,8 @@ export interface GarageView {
 
 export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
   const scene = new THREE.Scene();
-  const mats = createMaterialLibrary();
   const lights = setupGarageLighting(scene, renderer);
-  buildGarageArchitecture(scene, mats);
-  const platform = buildShowroomPlatform(scene, mats);
-  buildWinterLandscape(scene, mats);
-  const forest = buildPineForest(scene);
-  const snowfall = createSnowfallSystem(scene);
-  populateGarageEnvironment(scene, mats);
+  const platform = studio(scene);
   const camCtrl = new CinematicCamera();
 
   let currentId = -1;
@@ -84,7 +71,7 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
       customState = override ? { ...override } : defaultCustomization(spec.defaultColor);
       presented = buildPresentedCar(spec, customState);
       presented.group.position.set(0, 0.25, 0);
-      presented.group.rotation.y = 0.28;
+      presented.group.rotation.y = -.17;
       platform.turntable.add(presented.group);
       if (!override) carCache.set(spec.id, { pc: presented, custom: { ...customState } });
     }
@@ -118,14 +105,15 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
         rotVel *= Math.exp(-dt * 5.2); // smooth inertia damping after user spins the turntable
       }
       if (dragPause > 0) dragPause -= dt;
-      else if (camCtrl.autoRotate) platform.turntable.rotation.y += dt * 0.22;
+      else if (camCtrl.autoRotate) platform.turntable.rotation.y += dt * 0.095;
       if (wheelSpin && presented) {
         spinAngle += dt * 5.0;
         presented.setPose(spinAngle, brakesOn);
       }
-      snowfall.update(dt, elapsed);
-      forest.update(elapsed);
+
       camCtrl.update(dt);
+      const cam=camCtrl.camera;
+      cam.setViewOffset(innerWidth, innerHeight, -innerWidth*.155, innerHeight*.046, innerWidth, innerHeight);
     },
     resize() {
       camCtrl.resize();
@@ -136,6 +124,8 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
       dragPause = 3.2;
     },
     selectShowroomCar(showroomId: number) {
+      platform.turntable.rotation.y = 0;
+      rotVel = 0;
       return loadVehicle(showroomId);
     },
     applyCustomization(c: CustomizationState) {
@@ -155,6 +145,8 @@ export function createGarage(renderer: THREE.WebGLRenderer): GarageView {
       return { ...customState };
     },
     setCameraPreset(preset: CameraPreset) {
+      platform.turntable.rotation.y = 0;
+      rotVel = 0;
       camCtrl.setPreset(preset);
     },
     zoom(delta: number) {

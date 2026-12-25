@@ -1,4 +1,5 @@
 import './styles.css';
+import './interface.css';
 import { initWasm } from './wasm';
 
 initWasm()

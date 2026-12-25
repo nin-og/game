@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { fbm, glowTexture, waterUniforms } from './materials';
 
@@ -59,19 +61,32 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   scene.fog = new THREE.Fog('#1b243c', 68, 310);
 
-  const uniforms = { sunDir: { value: SUN_DIR }, top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, glow: { value: new THREE.Color() } };
+  const uniforms = { sunDir: { value: SUN_DIR.clone() }, skyTime: { value: 0 }, darkness: { value: 0 }, top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, glow: { value: new THREE.Color() } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1800, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms,
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec3 d;uniform vec3 sunDir,top,horizon,glow;void main(){
+    fragmentShader: `varying vec3 d;uniform vec3 sunDir,top,horizon,glow;
+    uniform float skyTime,darkness;
+    float hashSky(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+    float noiseSky(vec2 p){
+      vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+      return mix(mix(hashSky(i),hashSky(i+vec2(1,0)),f.x),mix(hashSky(i+vec2(0,1)),hashSky(i+1.),f.x),f.y);
+    }
+    void main(){
       vec3 n = normalize(d);
       float h = max(n.y, 0.0);
       // Atmospheric Rayleigh + Mie scattering approximation
       float rayleigh = pow(1.0 - h, 2.4);
-      vec3 c = mix(top, horizon, pow(1.0 - h, 1.55));
+      vec3 c = mix(top, horizon, pow(1.0 - h, 3.5));
       float mu = max(dot(n, normalize(sunDir)), 0.0);
       float mieHalo = pow(mu, 6.0) * 0.42 * rayleigh + pow(mu, 48.0) * 0.35;
-      float sunDisc = pow(mu, 520.0) * 3.0;
+      float sunDisc = smoothstep(.99954,.99985,mu)*3.4 + pow(mu,360.)*.65;
+      vec2 uv=n.xz/(.14+h)*vec2(1.45,3.1)+skyTime*.009;
+      float clouds=0.,amp=.53;
+      for(int i=0;i<5;i++){clouds+=amp*noiseSky(uv);uv=mat2(1.76,1.,-1.,1.76)*uv;amp*=.5;}
+      float cover=smoothstep(.43,.74,clouds)*smoothstep(.01,.18,h);
+      c=mix(c,mix(horizon,glow,.28+.46*pow(mu,5.))*(.63+.48*clouds),cover*(.81-.62*darkness));
+      sunDisc*=1.-cover*.86;
       // Subtle horizon distance haze warmth
       vec3 hazeCol = mix(horizon, glow, 0.35);
       c = mix(c, hazeCol, rayleigh * 0.28);
@@ -130,9 +145,9 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
   const mountains: THREE.MeshBasicMaterial[] = [];
   const mountainMeshes: THREE.Mesh[] = [];
   for (const [rad, hmax] of [[360, 72], [460, 112]] as const) {
-    const n = 160, pos: number[] = [], col: number[] = [], idx: number[] = [];
+    const n = 480, pos: number[] = [], col: number[] = [], idx: number[] = [];
     for (let i = 0; i <= n; i++) {
-      const a = (i / n) * Math.PI * 2, h = hmax * (0.15 + fbm(i / n, 0.3, 9, 5, rad) * 0.9);
+      const a = (i / n) * Math.PI * 2, h = hmax * (0.15 + fbm(i / n, 0.3, 22, 6, rad) * 0.9);
       for (const [k, shade, out] of [[0, 1, 0], [0.62, 1, 6], [1, 1.9, 12]] as const) {
         pos.push(Math.cos(a) * (rad + out), h * k - 2, Math.sin(a) * (rad + out));
         col.push(shade, shade, shade);
@@ -213,7 +228,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
     uFogColor: { value: new THREE.Color('#1f304d') },
     uGlowColor: { value: new THREE.Color('#c7dcff') },
     uDensity: { value: 0.28 },
-    uSunDir: { value: SUN_DIR },
+    uSunDir: { value: SUN_DIR.clone() },
   };
   const volFogMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -281,9 +296,13 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   // Half-res bloom cuts fillrate cost by ~4x with virtually identical glow
-  const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, innerWidth >> 1), Math.max(1, innerHeight >> 1)), 0.42, 0.55, 0.90);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, innerWidth >> 1), Math.max(1, innerHeight >> 1)), 0.32, 0.49, 1.05);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  const aa = new ShaderPass(FXAAShader);
+  composer.addPass(aa);
+  const updateAA = () => aa.uniforms.resolution.value.set(1 / renderer.domElement.width, 1 / renderer.domElement.height);
+  updateAA();
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envCache = new Map<string, THREE.WebGLRenderTarget>();
@@ -298,6 +317,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
     else activeSunDir.copy(SUN_DIR);
     uniforms.sunDir.value.copy(activeSunDir);
     volFogUniforms.uSunDir.value.copy(activeSunDir);
+    uniforms.darkness.value = a.stars;
     uniforms.top.value.set(a.top);
     uniforms.horizon.value.set(a.horizon);
     uniforms.glow.value.set(a.sun);
@@ -308,7 +328,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
     volFogUniforms.uGlowColor.value.set(a.sun);
     volFogUniforms.uDensity.value = id === 5 ? 0.34 : id === 4 ? 0.24 : 0.18;
     const mScale = id === 5 ? 2.6 : 1.0;
-    const mHeight = id === 5 ? 1.5 : 1.0;
+    const mHeight = id === 5 ? 1.05 : 1.0;
     mountainMeshes.forEach(mm => mm.scale.set(mScale, mHeight, mScale));
     puffScale = id === 4 ? 1.65 : 1;
     sun.color.set(a.sun); sun.intensity = a.sunPower;
@@ -323,11 +343,14 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
     let env = envCache.get(envKey);
     if (!env) {
       const probe = new THREE.Scene();
-      probe.add(sky.clone());
-      env = pmrem.fromScene(probe, 0, 1, 700);
+      const dome = sky.clone();
+      dome.position.set(0, 0, 0);
+      probe.add(dome);
+      env = pmrem.fromScene(probe, 0, 1, 2200);
       envCache.set(envKey, env);
     }
     scene.environment = env.texture;
+    scene.environmentIntensity = id === 5 ? 0.48 : 0.72;
   }
 
   return {
@@ -361,6 +384,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
       time += dt;
       waterUniforms.uTime.value = time;
       waterUniforms.uCarPos.value.set(focus.x, focus.z);
+      uniforms.skyTime.value = time;
       sky.position.copy(camera.position);
       stars.position.copy(camera.position);
       starUniforms.uTime.value = time;
@@ -392,10 +416,12 @@ export function createWorld(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
         sun.shadow.map = null;
       }
       bloom.enabled = q !== 'low';
+      aa.enabled = q !== 'low';
     },
     resize() {
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(innerWidth, innerHeight);
+      updateAA();
       bloom.setSize(Math.max(1, innerWidth >> 1), Math.max(1, innerHeight >> 1));
     },
     render() { composer.render(); },

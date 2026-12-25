@@ -1,0 +1,13 @@
+{
+  "name": "frostline-room-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-database ephemeral 6-player WebSocket room server for FROSTLINE",
+  "scripts": {
+    "start": "node room-server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
