@@ -1480,7 +1480,7 @@ export function bootGame() {
     try {
       await room.createRoom(url, myPlayerName, selectedCar, selectedMap, timeOfDay);
     } catch {
-      if (st) { st.classList.add('err'); st.textContent = 'Could not connect to room server. Run: cd server && npm start'; }
+      if (st) { st.classList.add('err'); st.textContent = 'Could not connect to room server. Check URL or wait a few seconds and retry.'; }
     }
   });
   document.getElementById('btn-room-join')?.addEventListener('click', async () => {

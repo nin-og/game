@@ -126,11 +126,33 @@ async fn leave_room(rooms: &Rooms, my_room: &mut Option<String>, my_id: &mut Opt
 }
 
 async fn handle_conn(mut stream: TcpStream, rooms: Rooms) {
-    // Peek first bytes to answer plain HTTP health checks (Railway) cleanly
-    let mut peek = [0u8; 512];
-    if let Ok(n) = stream.peek(&mut peek).await {
-        let req = String::from_utf8_lossy(&peek[..n]).to_lowercase();
-        if req.starts_with("get ") && !req.contains("upgrade: websocket") {
+    // Peek complete HTTP header block (up to 8 KB) to answer plain HTTP health checks
+    // cleanly without stealing bytes from WebSocket upgrades behind proxies (Render/Cloudflare).
+    let mut peek = [0u8; 8192];
+    let mut total = 0usize;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if rem.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(rem, stream.peek(&mut peek[..])).await {
+            Ok(Ok(n)) if n > 0 => {
+                total = n;
+                if peek[..n].windows(4).any(|w| w == b"\r\n\r\n") || n == peek.len() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            _ => break,
+        }
+    }
+    if total > 0 {
+        let req = String::from_utf8_lossy(&peek[..total]).to_lowercase();
+        let is_ws = req.contains("sec-websocket-key:")
+            || (req.contains("\r\nupgrade:") && req.contains("websocket"));
+        let is_http = req.starts_with("get ") || req.starts_with("head ");
+        if is_http && !is_ws {
             let count = rooms.lock().await.len();
             let body = json!({ "ok": true, "rooms": count }).to_string();
             let resp = format!(
